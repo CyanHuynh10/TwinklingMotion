@@ -1,0 +1,767 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+html,
+body {
+  background-color: var(--tm-bg);
+  color: var(--tm-ink);
+  font-family: var(--tm-font-sans);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+/* Chuẩn bo góc và viền Neobrutalism dùng chung cho trường nhập */
+input:not([type='checkbox']):not([type='radio']):not([type='range']),
+select,
+textarea,
+.neo-input {
+  background: var(--tm-surface);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+}
+
+/* Trạng thái focus rõ ràng cho điều hướng bàn phím */
+:focus-visible {
+  outline: 3px solid var(--tm-ink);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px var(--tm-accent-yellow);
+}
+
+/* Liên kết bỏ qua điều hướng cho người dùng bàn phím */
+.skip-link {
+  position: fixed;
+  top: -120px;
+  left: 16px;
+  z-index: 1000;
+  padding: 10px 16px;
+  background: var(--tm-accent-yellow);
+  color: var(--tm-ink);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  font-weight: 800;
+}
+
+.skip-link:focus {
+  top: 16px;
+}
+
+/* Bố cục ứng dụng khóa theo chiều cao viewport; chỉ vùng nội dung chính cuộn dọc */
+.app-shell {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--tm-bg);
+  background-image: radial-gradient(rgba(20, 20, 20, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.sidebar {
+  width: var(--tm-sidebar-width);
+  flex-shrink: 0;
+  height: 100%;
+  background: var(--tm-surface);
+  border-right: var(--tm-border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 40;
+}
+
+.sidebar-brand {
+  flex-shrink: 0;
+  padding: 18px 20px;
+  min-height: var(--tm-topbar-height);
+  display: flex;
+  align-items: center;
+  background: var(--tm-accent-yellow);
+  border-bottom: var(--tm-border);
+}
+
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand-mark {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--tm-surface);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+}
+
+.brand-name {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-nav {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 16px 14px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+.nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  font-weight: 700;
+  font-size: 0.95rem;
+  background: var(--tm-surface);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+}
+
+.nav-link:hover {
+  background: var(--tm-surface-muted);
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--tm-ink);
+}
+
+.nav-link.is-active {
+  background: var(--tm-accent-cyan);
+  transform: translate(1px, 1px);
+  box-shadow: 2px 2px 0 var(--tm-ink);
+}
+
+.nav-link-label {
+  min-width: 0;
+}
+
+.nav-link-badge {
+  margin-left: auto;
+  font-family: var(--tm-font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  background: var(--tm-surface);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-sm);
+}
+
+.sidebar-footer {
+  flex-shrink: 0;
+  padding: 14px 16px;
+  border-top: var(--tm-border);
+  background: var(--tm-surface-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.sidebar-footer-line {
+  margin: 0;
+}
+
+.sidebar-footer-line + .sidebar-footer-line {
+  margin-top: 4px;
+  color: var(--tm-ink-muted);
+}
+
+/* Khu vực khung chính bên phải sidebar */
+.app-main-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.topbar {
+  flex-shrink: 0;
+  min-height: var(--tm-topbar-height);
+  padding: 12px 24px;
+  background: var(--tm-surface);
+  border-bottom: var(--tm-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  z-index: 30;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.topbar-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Vùng nội dung chính cuộn dọc độc lập khi vượt quá chiều cao khả dụng */
+.app-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.app-content:focus {
+  outline: none;
+}
+
+.app-content-inner {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 28px 24px 40px;
+}
+
+/* Thẻ Neobrutalism */
+.neo-card {
+  background: var(--tm-surface);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-lg);
+  box-shadow: var(--tm-shadow-md);
+  overflow: hidden;
+}
+
+.neo-card-header {
+  padding: 14px 18px;
+  border-bottom: var(--tm-border);
+  border-top-left-radius: calc(var(--tm-radius-lg) - var(--tm-border-width));
+  border-top-right-radius: calc(var(--tm-radius-lg) - var(--tm-border-width));
+  background: var(--tm-surface-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.neo-card-header--yellow {
+  background: var(--tm-accent-yellow);
+}
+
+.neo-card-header--cyan {
+  background: var(--tm-accent-cyan);
+}
+
+.neo-card-header--lavender {
+  background: var(--tm-accent-lavender);
+}
+
+.neo-card-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.neo-card-body {
+  padding: 20px 18px;
+}
+
+/* Nút bấm Neobrutalism */
+.neo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  font-weight: 800;
+  font-size: 0.92rem;
+  background: var(--tm-accent-yellow);
+  color: var(--tm-ink);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.neo-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--tm-ink);
+}
+
+.neo-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--tm-ink);
+}
+
+.neo-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.neo-btn--secondary {
+  background: var(--tm-surface);
+}
+
+.neo-btn--cyan {
+  background: var(--tm-accent-cyan);
+}
+
+.neo-btn--sm {
+  padding: 7px 12px;
+  font-size: 0.84rem;
+}
+
+/* Nhãn trạng thái */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-sm);
+  box-shadow: 2px 2px 0 var(--tm-ink);
+  white-space: nowrap;
+}
+
+.status-badge--ok {
+  background: var(--tm-status-ok-bg);
+  color: var(--tm-status-ok-ink);
+}
+
+.status-badge--degraded {
+  background: var(--tm-status-degraded-bg);
+  color: var(--tm-status-degraded-ink);
+}
+
+.status-badge--unreachable {
+  background: var(--tm-status-error-bg);
+  color: var(--tm-status-error-ink);
+}
+
+.status-badge--loading {
+  background: var(--tm-status-loading-bg);
+  color: var(--tm-status-loading-ink);
+}
+
+.status-badge--neutral {
+  background: var(--tm-surface-muted);
+  color: var(--tm-ink);
+}
+
+/* Tiêu đề trang và lưới nội dung */
+.page-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.page-hero {
+  padding: 22px 24px;
+  background: var(--tm-accent-yellow);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-lg);
+  box-shadow: var(--tm-shadow-lg);
+}
+
+.page-hero-eyebrow {
+  display: inline-block;
+  margin-bottom: 10px;
+  padding: 4px 10px;
+  background: var(--tm-surface);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-sm);
+  font-family: var(--tm-font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.page-hero-title {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.page-hero-desc {
+  margin: 10px 0 0;
+  max-width: 72ch;
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* Bảng thông số kỹ thuật */
+.meta-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.meta-item {
+  padding: 12px 14px;
+  background: var(--tm-surface-muted);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-md);
+}
+
+.meta-label {
+  margin: 0 0 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--tm-ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.meta-value {
+  margin: 0;
+  font-family: var(--tm-font-mono);
+  font-size: 0.9rem;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+/* Khung trạng thái trống / chưa triển khai */
+.empty-state {
+  padding: 28px 20px;
+  text-align: left;
+  background: var(--tm-bg);
+  border: 3px dashed var(--tm-ink);
+  border-radius: var(--tm-radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.empty-state-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.empty-state-icon {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--tm-surface);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-md);
+  box-shadow: 2px 2px 0 var(--tm-ink);
+}
+
+.empty-state-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+}
+
+.empty-state-desc {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--tm-ink-muted);
+  font-weight: 500;
+}
+
+.empty-state-note {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  font-family: var(--tm-font-mono);
+  font-weight: 700;
+  color: var(--tm-ink);
+}
+
+/* Thẻ lối tắt trên Dashboard */
+.module-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  height: 100%;
+}
+
+.module-card-desc {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--tm-ink-muted);
+  font-weight: 500;
+}
+
+.module-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Hộp thông báo trạng thái health */
+.health-message {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-md);
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+
+.health-message--ok {
+  background: var(--tm-status-ok-bg);
+}
+
+.health-message--degraded {
+  background: var(--tm-status-degraded-bg);
+}
+
+.health-message--unreachable {
+  background: var(--tm-status-error-bg);
+}
+
+.health-message--loading {
+  background: var(--tm-status-loading-bg);
+}
+
+.code-inline {
+  font-family: var(--tm-font-mono);
+  font-size: 0.86em;
+  padding: 2px 7px;
+  background: var(--tm-surface-muted);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-sm);
+  word-break: break-all;
+}
+
+/* Thích nghi kích thước màn hình trung bình */
+@media (max-width: 960px) {
+  .grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Màn hình hẹp: duy trì sidebar cố định bên trái ở dạng thu gọn có icon và nhãn truy cập */
+@media (max-width: 768px) {
+  .sidebar {
+    width: var(--tm-sidebar-width-compact);
+  }
+
+  .sidebar-brand {
+    padding: 12px 8px;
+    justify-content: center;
+  }
+
+  .brand-row {
+    justify-content: center;
+    gap: 0;
+  }
+
+  /* Giữ tên sản phẩm trong DOM cho trình đọc màn hình ở chế độ thu gọn */
+  .brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .sidebar-nav {
+    padding: 10px 8px;
+  }
+
+  .nav-list {
+    gap: 8px;
+  }
+
+  .nav-link {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 9px 4px;
+    text-align: center;
+  }
+
+  .nav-link-label {
+    font-size: 0.68rem;
+    line-height: 1.15;
+    font-weight: 800;
+    word-break: break-word;
+  }
+
+  .nav-link-badge,
+  .sidebar-footer {
+    display: none;
+  }
+
+  .topbar {
+    padding: 10px 14px;
+    gap: 10px;
+  }
+
+  .topbar-title {
+    font-size: 1.1rem;
+  }
+
+  .app-content-inner {
+    padding: 18px 14px 28px;
+  }
+
+  .page-hero {
+    padding: 18px 16px;
+  }
+
+  .page-hero-title {
+    font-size: 1.38rem;
+  }
+
+  .grid-2,
+  .grid-3,
+  .grid-4,
+  .meta-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .sidebar {
+    width: 74px;
+  }
+
+  .sidebar-nav {
+    padding: 8px 6px;
+  }
+
+  .nav-link {
+    padding: 8px 3px;
+  }
+
+  .nav-link-label {
+    font-size: 0.64rem;
+  }
+
+  .topbar-right {
+    gap: 6px;
+  }
+
+  .status-badge {
+    font-size: 0.76rem;
+    padding: 4px 8px;
+  }
+}
+
+/* Màn hình có chiều cao viewport thấp: thu gọn đệm dọc để các mục điều hướng dễ tiếp cận */
+@media (max-height: 600px) {
+  .sidebar-brand {
+    min-height: 58px;
+    padding: 10px 14px;
+  }
+
+  .sidebar-nav {
+    padding: 10px 10px;
+  }
+
+  .nav-list {
+    gap: 6px;
+  }
+
+  .nav-link {
+    padding: 8px 12px;
+  }
+
+  .sidebar-footer {
+    padding: 8px 12px;
+    font-size: 0.74rem;
+  }
+}

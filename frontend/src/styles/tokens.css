@@ -1,0 +1,43 @@
+/* Token thiết kế Neobrutalism tiếng Việt cho TwinklingMotion */
+:root {
+  --tm-bg: #faf7f0;
+  --tm-surface: #ffffff;
+  --tm-surface-muted: #f1ece1;
+  --tm-ink: #141414;
+  --tm-ink-muted: #3f3d38;
+
+  /* Bảng màu điểm nhấn tương phản cao */
+  --tm-accent-yellow: #ffd43b;
+  --tm-accent-cyan: #74c0fc;
+  --tm-accent-lavender: #e5dbff;
+
+  /* Màu trạng thái ngữ nghĩa */
+  --tm-status-ok-bg: #b2f2bb;
+  --tm-status-ok-ink: #141414;
+  --tm-status-degraded-bg: #ffd8a8;
+  --tm-status-degraded-ink: #141414;
+  --tm-status-error-bg: #ffc9c9;
+  --tm-status-error-ink: #141414;
+  --tm-status-loading-bg: #d0ebff;
+  --tm-status-loading-ink: #141414;
+
+  /* Viền đậm, đổ bóng cứng và độ bo góc đồng nhất phong cách Neobrutalism */
+  --tm-border-width: 3px;
+  --tm-border: var(--tm-border-width) solid var(--tm-ink);
+  --tm-shadow-sm: 3px 3px 0 var(--tm-ink);
+  --tm-shadow-md: 5px 5px 0 var(--tm-ink);
+  --tm-shadow-lg: 7px 7px 0 var(--tm-ink);
+  --tm-radius-sm: 8px;
+  --tm-radius-md: 10px;
+  --tm-radius-lg: 16px;
+  --tm-radius: var(--tm-radius-md);
+
+  /* Kiểu chữ hỗ trợ đầy đủ dấu tiếng Việt */
+  --tm-font-sans: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --tm-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Kích thước bố cục */
+  --tm-sidebar-width: 272px;
+  --tm-sidebar-width-compact: 84px;
+  --tm-topbar-height: 72px;
+}
