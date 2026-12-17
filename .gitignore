@@ -1,0 +1,61 @@
+/AGENTS.md
+/.agents/
+/agents/
+/docs/info.md
+/docs/project-status.md
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Node.js and build output
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+/secrets/
+*.pem
+*.key
+
+# Local data and models
+/datasets/
+/data/
+/storage/database/
+/storage/references/
+/storage/recordings/
+/storage/landmarks/
+/models/
+*.db
+*.sqlite
+*.sqlite3
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+*.m4v
+*.onnx
+*.pt
+*.pth
+*.tflite
+
+# Local editor and OS settings
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
