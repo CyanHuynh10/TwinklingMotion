@@ -151,7 +151,7 @@ class HealthTests(unittest.TestCase):
         status, _, body = request("GET", "/openapi.json")
         self.assertEqual(status, 200)
         operations = json.loads(body)["paths"]
-        self.assertEqual(set(operations), {"/api/health"})
+        self.assertIn("/api/health", operations)
         self.assertIn("503", operations["/api/health"]["get"]["responses"])
 
         database_file = storage / DATABASE_REFERENCE

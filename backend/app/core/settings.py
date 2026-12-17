@@ -1,7 +1,9 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from ..vision.config import VisionConfig
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
@@ -12,12 +14,13 @@ ORIGINS_VARIABLE = "TWINKLING_MOTION_CORS_ORIGINS"
 class Settings:
     storage_root: Path = PROJECT_ROOT / "storage"
     cors_origins: tuple[str, ...] = DEFAULT_ORIGINS
+    vision: VisionConfig = field(default_factory=VisionConfig)
 
     @classmethod
     def from_environment(cls) -> "Settings":
         configured_origins = os.environ.get(ORIGINS_VARIABLE)
         if configured_origins is None:
-            return cls()
+            return cls(vision=VisionConfig.from_environment())
 
         origins = tuple(origin.strip() for origin in configured_origins.split(","))
         try:
@@ -38,4 +41,4 @@ class Settings:
             raise ValueError(
                 f"{ORIGINS_VARIABLE} requires comma-separated local HTTP origins."
             ) from None
-        return cls(cors_origins=origins)
+        return cls(cors_origins=origins, vision=VisionConfig.from_environment())

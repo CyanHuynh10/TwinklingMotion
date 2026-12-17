@@ -5,7 +5,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api.health import router
+from .api.health import router as health_router
+from .api.vision import create_vision_router
 from .core.settings import Settings
 from .core.storage import StorageError
 from .database.sqlite import Database
@@ -28,9 +29,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
     )
-    app.include_router(router)
+    app.include_router(health_router)
+    app.include_router(create_vision_router(settings.storage_root, settings.vision))
     return app
 
 

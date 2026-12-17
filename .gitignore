@@ -39,6 +39,7 @@ coverage/
 /storage/references/
 /storage/recordings/
 /storage/landmarks/
+/storage/models/
 /models/
 *.db
 *.sqlite
