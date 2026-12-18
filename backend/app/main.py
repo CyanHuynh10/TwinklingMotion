@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api.health import router as health_router
+from .api.recognition import create_recognition_router
 from .api.vision import create_vision_router
 from .core.settings import Settings
 from .core.storage import StorageError
@@ -30,9 +31,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
     )
     app.include_router(health_router)
     app.include_router(create_vision_router(settings.storage_root, settings.vision))
+    app.include_router(create_recognition_router(settings.storage_root, settings.recognition))
     return app
 
 

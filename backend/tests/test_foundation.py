@@ -77,6 +77,75 @@ class DatabaseTests(unittest.TestCase):
         with self.assertRaises(OSError):
             self.database.initialize()
 
+    def test_storage_path_validation_windows_and_boundary_cases(self):
+        # Xác định ổ đĩa trùng và khác ổ với thư mục tạm để phủ đủ trường hợp Windows.
+        same_drive = self.storage.drive or "C:"
+        other_drive = "D:" if same_drive.upper() != "D:" else "E:"
+
+        valid_references = (
+            ("references/sample.mp4", self.storage / "references" / "sample.mp4"),
+            ("database/twinkling-motion.sqlite3", self.storage / "database" / "twinkling-motion.sqlite3"),
+            ("recordings", self.storage / "recordings"),
+            ("landmarks/ceca0084-317c-4e04-8bda-8b08a6e21ac8.json", self.storage / "landmarks" / "ceca0084-317c-4e04-8bda-8b08a6e21ac8.json"),
+            ("models/nested/v1/hand_landmarker.task", self.storage / "models" / "nested" / "v1" / "hand_landmarker.task"),
+        )
+        for reference, expected in valid_references:
+            with self.subTest(valid_reference=reference):
+                resolved = resolve_storage_path(self.storage, reference)
+                self.assertEqual(resolved, expected)
+                self.assertTrue(resolved.is_relative_to(self.storage))
+
+        invalid_references = (
+            # Đường dẫn tuyệt đối có ổ đĩa Windows (cùng ổ, khác ổ, chữ thường, dấu gạch chéo ngược/hỗn hợp).
+            f"{same_drive}/outside.db",
+            f"{same_drive.lower()}/outside.db",
+            f"{other_drive}/outside.db",
+            f"{same_drive}\\outside.db",
+            f"{other_drive}\\outside.db",
+            f"{same_drive}/sub\\outside.db",
+            # Đường dẫn tương đối theo ổ đĩa (drive-relative) và segment chứa ổ đĩa lồng bên trong.
+            f"{same_drive}outside.db",
+            f"{same_drive.lower()}sub/outside.db",
+            f"{other_drive}outside.db",
+            same_drive,
+            f"sub/{same_drive}/outside.db",
+            f"sub/{same_drive}outside.db",
+            # Đường dẫn UNC, thiết bị mở rộng Windows và đường dẫn gốc.
+            "//server/share/outside.db",
+            "\\\\server\\share\\outside.db",
+            "//?/C:/outside.db",
+            "\\\\?\\C:\\outside.db",
+            "//./NUL",
+            "/outside.db",
+            "\\outside.db",
+            # Dấu phân tách hỗn hợp hoặc gạch chéo ngược.
+            "references\\sample.mp4",
+            "references/sub\\sample.mp4",
+            "references\\sub/sample.mp4",
+            # Traversal, rỗng, tên dành riêng Windows, ADS và ký tự null.
+            "",
+            ".",
+            "..",
+            "../outside.db",
+            "references/../../outside.db",
+            "references/sub/../outside.db",
+            "CON",
+            "references/NUL.txt",
+            "references/file.db:stream",
+            "references/file.db ",
+            "references/file.db.",
+            "references/\x00file.db",
+        )
+        for reference in invalid_references:
+            with self.subTest(invalid_reference=reference), self.assertRaises(StorageError):
+                resolve_storage_path(self.storage, reference)
+
+        # Kiểm tra ranh giới storage root không chuẩn hóa và bảo đảm không tạo file/thư mục ngoài ý muốn.
+        with self.assertRaises(StorageError):
+            resolve_storage_path(self.storage / "nested" / "..", "references/sample.mp4")
+        self.assertFalse(self.storage.exists())
+        self.assertEqual(list(self.storage.parent.iterdir()), [])
+
     def test_startup_error_does_not_expose_local_path(self):
         self.storage.write_text("not a directory", encoding="utf-8")
         app = create_app(Settings(storage_root=self.storage))

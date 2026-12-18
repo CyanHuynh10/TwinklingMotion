@@ -1,0 +1,301 @@
+// Tiện ích tính toán đồng bộ Skeleton theo timestamp và chiếu tọa độ lên vùng video hiển thị
+
+/**
+ * Chọn khung Skeleton gần nhất với thời điểm video.currentTime (tính bằng giây).
+ * Không giả định FPS cố định hay chỉ số index tuyến tính.
+ */
+export function findSkeletonFrameByTime(skeletonFrames, currentTimeSeconds) {
+  if (!Array.isArray(skeletonFrames) || skeletonFrames.length === 0) {
+    return { frame: null, index: -1 };
+  }
+
+  const safeSeconds =
+    Number.isFinite(currentTimeSeconds) && currentTimeSeconds >= 0 ? currentTimeSeconds : 0;
+  const targetMs = safeSeconds * 1000;
+
+  let bestIndex = -1;
+  let bestDiff = Infinity;
+
+  for (let i = 0; i < skeletonFrames.length; i += 1) {
+    const candidate = skeletonFrames[i];
+    const ts = candidate?.timestamp_ms;
+    if (!Number.isFinite(ts)) {
+      continue;
+    }
+    const diff = Math.abs(ts - targetMs);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIndex = i;
+    }
+  }
+
+  if (bestIndex === -1) {
+    return { frame: null, index: -1 };
+  }
+
+  return {
+    frame: skeletonFrames[bestIndex],
+    index: bestIndex,
+  };
+}
+
+/**
+ * Tính vùng hiển thị thực tế của video khi dùng object-fit: contain (xử lý letterbox/pillarbox).
+ */
+export function computeVideoContentRect(containerWidth, containerHeight, videoWidth, videoHeight) {
+  if (
+    !Number.isFinite(containerWidth) ||
+    !Number.isFinite(containerHeight) ||
+    !Number.isFinite(videoWidth) ||
+    !Number.isFinite(videoHeight) ||
+    containerWidth <= 0 ||
+    containerHeight <= 0 ||
+    videoWidth <= 0 ||
+    videoHeight <= 0
+  ) {
+    return null;
+  }
+
+  const containerAspect = containerWidth / containerHeight;
+  const videoAspect = videoWidth / videoHeight;
+
+  let drawWidth;
+  let drawHeight;
+  let offsetX;
+  let offsetY;
+
+  if (videoAspect > containerAspect) {
+    drawWidth = containerWidth;
+    drawHeight = containerWidth / videoAspect;
+    offsetX = 0;
+    offsetY = (containerHeight - drawHeight) / 2;
+  } else {
+    drawHeight = containerHeight;
+    drawWidth = containerHeight * videoAspect;
+    offsetX = (containerWidth - drawWidth) / 2;
+    offsetY = 0;
+  }
+
+  return {
+    offsetX,
+    offsetY,
+    drawWidth,
+    drawHeight,
+    scaleX: drawWidth / videoWidth,
+    scaleY: drawHeight / videoHeight,
+  };
+}
+
+/**
+ * Chiếu một điểm [x, y] theo hệ tọa độ video gốc (video.width x video.height) sang tọa độ canvas.
+ * Trả về null nếu điểm bị null, thiếu hoặc không hữu hạn (không vẽ điểm tưởng tượng).
+ */
+export function projectSkeletonPoint(
+  point,
+  videoWidth,
+  videoHeight,
+  contentRect,
+  mirrorHorizontal = false
+) {
+  if (!contentRect || !Array.isArray(point) || point.length < 2) {
+    return null;
+  }
+
+  const rawX = point[0];
+  const rawY = point[1];
+  if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) {
+    return null;
+  }
+
+  const sourceX = mirrorHorizontal ? videoWidth - rawX : rawX;
+  const sourceY = rawY;
+
+  return {
+    x: contentRect.offsetX + sourceX * contentRect.scaleX,
+    y: contentRect.offsetY + sourceY * contentRect.scaleY,
+  };
+}
+
+// Chọn màu trực quan theo nhóm tên điểm nếu point_order có sẵn; không phụ thuộc cứng số điểm
+function getPointFillColor(pointIndex, pointOrder) {
+  const name = Array.isArray(pointOrder) ? pointOrder[pointIndex] : null;
+  if (typeof name === 'string') {
+    if (name.startsWith('left_hand')) {
+      return '#ffd43b'; // Vàng Neobrutalism cho tay trái
+    }
+    if (name.startsWith('right_hand')) {
+      return '#74c0fc'; // Xanh cyan cho tay phải
+    }
+    if (name.startsWith('pose')) {
+      return '#b2f2bb'; // Xanh lá nhạt cho thân trên
+    }
+  }
+  return '#ffd43b';
+}
+
+function getEdgeStrokeColor(indexA, indexB, pointOrder) {
+  const nameA = Array.isArray(pointOrder) ? pointOrder[indexA] : null;
+  const nameB = Array.isArray(pointOrder) ? pointOrder[indexB] : null;
+  if (typeof nameA === 'string' && typeof nameB === 'string') {
+    if (nameA.startsWith('left_hand') && nameB.startsWith('left_hand')) {
+      return '#ffd43b';
+    }
+    if (nameA.startsWith('right_hand') && nameB.startsWith('right_hand')) {
+      return '#74c0fc';
+    }
+    if (nameA.startsWith('pose') && nameB.startsWith('pose')) {
+      return '#b2f2bb';
+    }
+  }
+  return '#ffffff';
+}
+
+/**
+ * Thống kê nhanh số điểm hợp lệ của một khung Skeleton để hiển thị trạng thái trung thực.
+ */
+export function summarizeSkeletonFrame(frame) {
+  const points = Array.isArray(frame?.points_px) ? frame.points_px : [];
+  let validPointsCount = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const pt = points[i];
+    if (Array.isArray(pt) && pt.length >= 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) {
+      validPointsCount += 1;
+    }
+  }
+  return {
+    totalPointsCount: points.length,
+    validPointsCount,
+    timestampMs: Number.isFinite(frame?.timestamp_ms) ? frame.timestamp_ms : null,
+  };
+}
+
+/**
+ * Vẽ 1 khung Skeleton thật lên canvas 2D theo đúng kích thước video, vùng letterbox và trạng thái lật ngang.
+ */
+export function drawSkeletonFrame(
+  ctx,
+  frame,
+  {
+    containerWidth,
+    containerHeight,
+    videoWidth,
+    videoHeight,
+    mirrorHorizontal = false,
+    pointOrder = null,
+    visible = true,
+  }
+) {
+  if (!ctx) {
+    return { validPointsCount: 0, drawnEdgesCount: 0, totalPointsCount: 0 };
+  }
+
+  ctx.clearRect(0, 0, containerWidth, containerHeight);
+
+  if (!visible || !frame || !Array.isArray(frame.points_px)) {
+    return {
+      validPointsCount: 0,
+      drawnEdgesCount: 0,
+      totalPointsCount: Array.isArray(frame?.points_px) ? frame.points_px.length : 0,
+    };
+  }
+
+  const contentRect = computeVideoContentRect(
+    containerWidth,
+    containerHeight,
+    videoWidth,
+    videoHeight
+  );
+  if (!contentRect) {
+    return {
+      validPointsCount: 0,
+      drawnEdgesCount: 0,
+      totalPointsCount: frame.points_px.length,
+    };
+  }
+
+  const projectedPoints = frame.points_px.map((point) =>
+    projectSkeletonPoint(point, videoWidth, videoHeight, contentRect, mirrorHorizontal)
+  );
+
+  const validPointsCount = projectedPoints.filter(Boolean).length;
+  if (validPointsCount === 0) {
+    return {
+      validPointsCount: 0,
+      drawnEdgesCount: 0,
+      totalPointsCount: frame.points_px.length,
+    };
+  }
+
+  const edges = Array.isArray(frame.edges) ? frame.edges : [];
+  let drawnEdgesCount = 0;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Vẽ đoạn nối (edge) chỉ khi cả 2 đầu mút đều hợp lệ
+  for (let i = 0; i < edges.length; i += 1) {
+    const edge = edges[i];
+    if (!Array.isArray(edge) || edge.length < 2) {
+      continue;
+    }
+    const idxA = edge[0];
+    const idxB = edge[1];
+    if (
+      !Number.isInteger(idxA) ||
+      !Number.isInteger(idxB) ||
+      idxA < 0 ||
+      idxB < 0 ||
+      idxA >= projectedPoints.length ||
+      idxB >= projectedPoints.length
+    ) {
+      continue;
+    }
+    const pA = projectedPoints[idxA];
+    const pB = projectedPoints[idxB];
+    if (!pA || !pB) {
+      continue;
+    }
+
+    // Viền mực đen tăng tương phản trên mọi nền video
+    ctx.beginPath();
+    ctx.moveTo(pA.x, pA.y);
+    ctx.lineTo(pB.x, pB.y);
+    ctx.strokeStyle = '#141414';
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(pA.x, pA.y);
+    ctx.lineTo(pB.x, pB.y);
+    ctx.strokeStyle = getEdgeStrokeColor(idxA, idxB, pointOrder);
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    drawnEdgesCount += 1;
+  }
+
+  // Vẽ các khớp điểm hợp lệ (bỏ qua toàn bộ điểm null/NaN)
+  const radius = Math.max(3, Math.min(5.2, contentRect.drawWidth / 120));
+  for (let i = 0; i < projectedPoints.length; i += 1) {
+    const pt = projectedPoints[i];
+    if (!pt) {
+      continue;
+    }
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = getPointFillColor(i, pointOrder);
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#141414';
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  return {
+    validPointsCount,
+    drawnEdgesCount,
+    totalPointsCount: frame.points_px.length,
+  };
+}
