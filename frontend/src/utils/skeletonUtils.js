@@ -299,3 +299,85 @@ export function drawSkeletonFrame(
     totalPointsCount: frame.points_px.length,
   };
 }
+
+/**
+ * Kiểm tra tương thích giữa artifact Landmarks và metadata video trước khi bật lớp phủ Skeleton.
+ * Không giả định cố định số điểm (ví dụ 50) hay shape [32,50,2]; chỉ xác minh dữ liệu thật có đủ
+ * khung skeleton hợp lệ (timestamp_ms, points_px) và kích thước video.width/height tương thích.
+ */
+export function evaluateSkeletonOverlayCompatibility(artifact, loadedVideoMeta = null) {
+  if (!artifact || typeof artifact !== 'object') {
+    return {
+      compatible: false,
+      reasonCode: 'no_artifact',
+      messageVi: 'Chưa có artifact Landmarks để phủ Skeleton.',
+    };
+  }
+
+  const skeleton = artifact.skeleton;
+  if (!Array.isArray(skeleton) || skeleton.length === 0) {
+    return {
+      compatible: false,
+      reasonCode: 'no_skeleton',
+      messageVi:
+        'Artifact Landmarks không chứa dữ liệu khung Skeleton để vẽ lớp phủ; chỉ hiển thị metadata thực.',
+    };
+  }
+
+  const hasValidSkeletonFrame = skeleton.some(
+    (frame) =>
+      frame &&
+      typeof frame === 'object' &&
+      Number.isFinite(frame.timestamp_ms) &&
+      Array.isArray(frame.points_px)
+  );
+  if (!hasValidSkeletonFrame) {
+    return {
+      compatible: false,
+      reasonCode: 'invalid_skeleton_frames',
+      messageVi:
+        'Các khung Skeleton trong artifact thiếu timestamp_ms hoặc points_px hợp lệ nên không bật lớp phủ.',
+    };
+  }
+
+  const artWidth = artifact.video?.width;
+  const artHeight = artifact.video?.height;
+  if (
+    !Number.isFinite(artWidth) ||
+    !Number.isFinite(artHeight) ||
+    artWidth <= 0 ||
+    artHeight <= 0
+  ) {
+    return {
+      compatible: false,
+      reasonCode: 'missing_video_dimensions',
+      messageVi:
+        'Artifact thiếu thông số kích thước video.width/video.height hợp lệ nên không phủ Skeleton để tránh sai tọa độ.',
+    };
+  }
+
+  const actualWidth = loadedVideoMeta?.width;
+  const actualHeight = loadedVideoMeta?.height;
+  if (
+    Number.isFinite(actualWidth) &&
+    Number.isFinite(actualHeight) &&
+    actualWidth > 0 &&
+    actualHeight > 0
+  ) {
+    const widthDiff = Math.abs(artWidth - actualWidth);
+    const heightDiff = Math.abs(artHeight - actualHeight);
+    if (widthDiff > 1 || heightDiff > 1) {
+      return {
+        compatible: false,
+        reasonCode: 'video_dimension_mismatch',
+        messageVi: `Kích thước video thực tế (${actualWidth}×${actualHeight}) không khớp metadata artifact (${artWidth}×${artHeight}); đã tắt lớp phủ Skeleton để tránh lệch tọa độ.`,
+      };
+    }
+  }
+
+  return {
+    compatible: true,
+    reasonCode: 'ok',
+    messageVi: null,
+  };
+}

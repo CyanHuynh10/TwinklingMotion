@@ -27,6 +27,14 @@ class Database:
             with connection:
                 yield connection
 
+    @contextmanager
+    def read_only(self) -> Iterator[sqlite3.Connection]:
+        """Mở kết nối SQLite chỉ-đọc để truy vấn mà không ghi hoặc tạo tệp DB."""
+        path = resolve_storage_path(self.storage_root, DATABASE_REFERENCE)
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
+            connection.execute("PRAGMA query_only = ON")
+            yield connection
+
     def initialize(self) -> None:
         with self.transaction(initialize=True) as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]

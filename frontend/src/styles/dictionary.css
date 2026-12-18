@@ -1,0 +1,425 @@
+/* Kiểu giao diện trang Từ điển ngôn ngữ ký hiệu (Phase 06) theo bộ token Neobrutalism */
+
+.dictionary-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.25fr);
+  gap: 20px;
+  align-items: start;
+}
+
+/* Thanh tìm kiếm và chọn số mục mỗi trang */
+.dictionary-search-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.dictionary-search-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dictionary-search-field {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.dictionary-search-icon {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+  color: var(--tm-ink-muted);
+}
+
+.dictionary-search-input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 14px 10px 38px;
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+
+.dictionary-search-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dictionary-limit-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--tm-ink-muted);
+}
+
+.dictionary-limit-select {
+  padding: 6px 10px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dictionary-active-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--tm-accent-lavender);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-md);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+/* Danh sách từ vựng */
+.vocab-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vocab-item-btn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  text-align: left;
+  background: var(--tm-surface);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.12s ease;
+}
+
+.vocab-item-btn:hover {
+  background: var(--tm-surface-muted);
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--tm-ink);
+}
+
+.vocab-item-btn.is-selected {
+  background: var(--tm-accent-cyan);
+  transform: translate(1px, 1px);
+  box-shadow: 2px 2px 0 var(--tm-ink);
+}
+
+.vocab-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vocab-item-term {
+  font-size: 1.02rem;
+  font-weight: 800;
+  word-break: break-word;
+}
+
+.vocab-item-id {
+  font-family: var(--tm-font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  background: var(--tm-surface);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-sm);
+}
+
+.vocab-item-counts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vocab-count-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  font-family: var(--tm-font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  background: var(--tm-surface-muted);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-sm);
+}
+
+.vocab-item-btn.is-selected .vocab-count-chip {
+  background: var(--tm-surface);
+}
+
+/* Phân trang */
+.dictionary-pagination {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 2px dashed var(--tm-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dictionary-pagination-info {
+  margin: 0;
+  font-family: var(--tm-font-mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--tm-ink-muted);
+}
+
+.dictionary-pagination-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Chi tiết từ vựng & bộ chọn mẫu */
+.detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.detail-header-box {
+  padding: 14px 16px;
+  background: var(--tm-bg);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.detail-term-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.detail-term-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  word-break: break-word;
+}
+
+.sample-selector-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sample-subheading {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.sample-selector-list {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sample-tab-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 9px 12px;
+  text-align: left;
+  background: var(--tm-surface);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.12s ease;
+}
+
+.sample-tab-btn:hover {
+  background: var(--tm-surface-muted);
+}
+
+.sample-tab-btn.is-active {
+  background: var(--tm-accent-yellow);
+  transform: translate(1px, 1px);
+  box-shadow: 2px 2px 0 var(--tm-ink);
+}
+
+.sample-tab-title {
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.sample-tab-meta {
+  font-family: var(--tm-font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--tm-ink-muted);
+}
+
+/* ReferenceSampleViewer */
+.sample-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.resource-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.resource-status-box {
+  padding: 12px 14px;
+  background: var(--tm-surface-muted);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.resource-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.resource-status-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+
+.resource-status-desc {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--tm-ink-muted);
+}
+
+.resource-status-meta {
+  margin: 0;
+  font-family: var(--tm-font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--tm-ink);
+  word-break: break-word;
+}
+
+.sample-player-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sample-metadata-block {
+  padding-top: 12px;
+  border-top: 2px dashed var(--tm-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Hộp thông báo trạng thái (loading / error / info) */
+.dict-alert {
+  padding: 14px 16px;
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.dict-alert--error {
+  background: var(--tm-status-error-bg);
+}
+
+.dict-alert--loading {
+  background: var(--tm-status-loading-bg);
+}
+
+.dict-alert--info {
+  background: var(--tm-surface-muted);
+}
+
+.dict-alert-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.94rem;
+}
+
+.dict-alert-desc {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.dict-alert-code {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.empty-state-actions {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.meta-list--compact {
+  gap: 10px;
+}
+
+.meta-item--wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 1040px) {
+  .dictionary-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .resource-status-grid {
+    grid-template-columns: 1fr;
+  }
+}

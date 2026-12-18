@@ -5,6 +5,7 @@ import {
   findSkeletonFrameByTime,
   summarizeSkeletonFrame,
 } from '../utils/skeletonUtils';
+import '../styles/media-player.css';
 
 /**
  * Khung phát video kèm lớp phủ Skeleton thật đồng bộ theo timestamp_ms.
@@ -19,6 +20,9 @@ export function VideoSkeletonPlayer({
   onToggleMirrorPreview = null,
   onMetadataLoaded = null,
   onVideoError = null,
+  emptyOverlayText = 'Chưa có dữ liệu Skeleton từ backend.',
+  mirrorNoteText = 'Lật gương chỉ áp dụng đồng bộ cho khung xem & Skeleton, không thay đổi pixel tệp gửi lên.',
+  videoAriaLabel = 'Khung xem trước video ký hiệu',
 }) {
   const stageRef = useRef(null);
   const videoRef = useRef(null);
@@ -211,6 +215,20 @@ export function VideoSkeletonPlayer({
     };
   }, [renderOverlay, videoUrl]);
 
+  // Dừng playback khi đổi nguồn video hoặc khi rời khỏi thành phần để tránh phát ngầm
+  useEffect(() => {
+    const video = videoRef.current;
+    return () => {
+      if (video && !video.paused && typeof video.pause === 'function') {
+        try {
+          video.pause();
+        } catch {
+          // Bỏ qua trong môi trường jsdom chưa hỗ trợ đầy đủ HTMLMediaElement.pause
+        }
+      }
+    };
+  }, [videoUrl]);
+
   const handleLoadedMetadata = (event) => {
     const video = event.currentTarget;
     if (typeof onMetadataLoaded === 'function') {
@@ -245,7 +263,7 @@ export function VideoSkeletonPlayer({
           preload="metadata"
           onLoadedMetadata={handleLoadedMetadata}
           onError={handleVideoError}
-          aria-label="Khung xem trước video ký hiệu"
+          aria-label={videoAriaLabel}
         />
         <canvas
           ref={canvasRef}
@@ -294,7 +312,7 @@ export function VideoSkeletonPlayer({
         <div className="skeleton-telemetry" role="status" aria-live="polite">
           <Layers size={14} strokeWidth={2.5} aria-hidden="true" />
           {!hasSkeleton ? (
-            <span>Chưa có dữ liệu Skeleton từ backend.</span>
+            <span>{emptyOverlayText}</span>
           ) : (
             <span>
               Khung {frameStatus.index + 1}/{frameStatus.totalFrames}
@@ -323,11 +341,7 @@ export function VideoSkeletonPlayer({
             <span className="legend-dot legend-dot--right" aria-hidden="true" />
             Tay phải
           </span>
-          {mirrorPreview && (
-            <span className="legend-note">
-              Lật gương chỉ áp dụng đồng bộ cho khung xem &amp; Skeleton, không thay đổi pixel tệp gửi lên.
-            </span>
-          )}
+          {mirrorPreview && <span className="legend-note">{mirrorNoteText}</span>}
         </div>
       )}
 
