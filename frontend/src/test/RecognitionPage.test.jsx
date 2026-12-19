@@ -4,108 +4,108 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecognitionPage } from '../pages/RecognitionPage';
 import {
-  CLIP_LIMITS,
-  resolveArtifactUrl,
-  resolveUploadContentType,
-  sanitizeFilename,
-} from '../services/recognitionService';
+  fetchAlphabetGuide,
+  resolveAlphabetOutput,
+  sendAlphabetFrame,
+} from '../services/alphabetService';
 import {
-  computeVideoContentRect,
-  drawSkeletonFrame,
-  findSkeletonFrameByTime,
-  projectSkeletonPoint,
-} from '../utils/skeletonUtils';
+  computeCaptureDimensions,
+  drawGuideHandSkeleton,
+  drawLiveHandsSkeleton,
+  projectNormalizedHandLandmark,
+} from '../utils/handSkeletonUtils';
 
-const SAMPLE_CLIP_ID = 'ceca0084-317c-4e04-8bda-8b08a6e21ac8';
-const SECOND_CLIP_ID = '11111111-2222-4333-8444-555555555555';
+const TARGET_23_LETTERS = [
+  'A', 'B', 'C', 'D', 'Đ', 'E', 'G', 'H', 'I', 'K', 'L',
+  'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'X', 'Y',
+];
 
-const STATUS_MOCK_READY = {
-  default_mode: 'mock',
-  supported_pipeline_versions: ['0.1.0-provisional'],
-  modes: {
-    mock: {
-      available: true,
-      is_mock: true,
-      adapter: 'mock-deterministic-v1',
-      reason: null,
-    },
-    real: {
-      available: false,
-      is_mock: false,
-      adapter: 'real-model-unconfigured',
-      reason: 'Real Mode is unavailable because no trained sign recognition model has been handed off.',
-    },
+const HAND_21_EDGES = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
+];
+
+function buildFixtureHandLandmarks(offsetX = 0.25) {
+  return Array.from({ length: 21 }, (_, idx) => ({
+    index: idx,
+    name: idx === 0 ? 'wrist' : `lm_${idx}`,
+    x: Number((offsetX + (idx % 5) * 0.04).toFixed(4)),
+    y: Number((0.2 + Math.floor(idx / 5) * 0.14).toFixed(4)),
+    z: 0,
+    in_bounds: true,
+  }));
+}
+
+const FIXTURE_CONFIG_READY = {
+  pipeline_version: 'alphabet-landmarks-v1-provisional',
+  target_letters: TARGET_23_LETTERS,
+  target_letter_count: 23,
+  unknown_display_label: 'Chưa xác định',
+  excluded_scope: ['Ă', 'Â', 'Ê', 'Ô', 'Ơ', 'Ư', 'tone_marks'],
+  hand_landmark_names: Array.from({ length: 21 }, (_, idx) => `lm_${idx}`),
+  hand_skeleton_edges: HAND_21_EDGES,
+  detector: {
+    status: 'ready',
+    backend: 'mediapipe_hand_landmarker',
+    mediapipe_version: '1.4.0',
+    running_mode: 'IMAGE',
+    max_num_hands: 2,
+    model_reference: 'models/hand_landmarker.task',
+    model_available: true,
+    reason: null,
+  },
+  model: {
+    status: 'unavailable',
+    available: false,
+    adapter: 'alphabet-classifier-unconfigured',
+    input_spec_status: 'pending_ml_handoff',
+    uses_rgb_directly: false,
+    reason: 'Chưa có model phân loại chữ cái Alphabet được bàn giao.',
+  },
+  guides: {
+    status: 'unavailable',
+    total_target_letters: 23,
+    available_count: 0,
+    available_letters: [],
+    source: null,
+    specification_version: null,
+    reason: 'guide_not_handed_off',
+    selection_filters_prediction: false,
+  },
+  frame_limits: {
+    supported_media_types: ['image/jpeg', 'image/png'],
+    max_bytes: 2097152,
+    min_width: 32,
+    min_height: 32,
+    max_width: 1920,
+    max_height: 1920,
+    timeout_seconds: 5.0,
+    max_in_flight_requests: 1,
+    persists_frames_or_landmarks: false,
+  },
+  mirror_policy: {
+    default_input_mirrored: false,
+    backend_flips_input: false,
+    coordinate_space: 'input_image_normalized',
+    guidance: 'Send unmirrored raw webcam frames with input_mirrored=false.',
   },
 };
 
-const SAMPLE_VISION_OK = {
-  id: SAMPLE_CLIP_ID,
-  status: 'ok',
-  pipeline_version: '0.1.0-provisional',
-  video: {
-    container: 'mp4',
-    width: 480,
-    height: 848,
-    fps: 30,
-    frame_count: 2,
-    duration_ms: 1000,
-    input_mirrored: false,
-  },
-  artifact_url: `/api/vision/clips/${SAMPLE_CLIP_ID}/landmarks`,
-};
-
-const SAMPLE_ARTIFACT_OK = {
-  id: SAMPLE_CLIP_ID,
-  status: 'ok',
-  pipeline_version: '0.1.0-provisional',
-  video: SAMPLE_VISION_OK.video,
-  point_order: ['pose_left_shoulder', 'pose_right_shoulder', 'left_hand_wrist'],
-  normalized: {
-    status: 'ok',
-    shape: [32, 50, 2],
-    spatial_frames: 2,
-  },
-  skeleton: [
-    {
-      timestamp_ms: 0,
-      points_px: [
-        [120, 200],
-        [360, 200],
-        null,
-      ],
-      edges: [
-        [0, 1],
-        [1, 2],
-      ],
-    },
-    {
-      timestamp_ms: 650,
-      points_px: [null, null, null],
-      edges: [[0, 1]],
-    },
-  ],
-};
-
-const SAMPLE_RECOGNITION_OK = {
-  clip_id: SAMPLE_CLIP_ID,
-  status: 'ok',
-  mode: 'mock',
-  is_mock: true,
-  adapter: 'mock-deterministic-v1',
-  pipeline_version: '0.1.0-provisional',
-  label: 'mock_09',
-  mock_score: 0.919,
-  score_is_synthetic: true,
-  score_note:
-    'Synthetic deterministic score for Mock Mode contract testing only; not a real ML probability or motion quality score.',
-  rejection_reason: null,
-  input_summary: {
-    normalized_shape: [32, 50, 2],
-    raw_frame_count: 245,
-    valid_hand_frames: 30,
-  },
-  notice:
-    'Mock Mode active: synthetic test label and score for local workflow verification only; not real VSL classification.',
+const FIXTURE_GUIDES_UNAVAILABLE = {
+  status: 'unavailable',
+  total_target_letters: 23,
+  available_count: 0,
+  available_letters: [],
+  selection_filters_prediction: false,
+  items: TARGET_23_LETTERS.map((letter) => ({
+    letter,
+    status: 'unavailable',
+    available: false,
+    reason: 'guide_not_handed_off',
+  })),
 };
 
 function makeJsonResponse(status, body) {
@@ -113,6 +113,92 @@ function makeJsonResponse(status, body) {
     status,
     ok: status >= 200 && status < 300,
     json: async () => body,
+  };
+}
+
+function makeFrameResponse({
+  frameId = 's1:1',
+  hands = [
+    {
+      hand_index: 0,
+      handedness: 'right',
+      handedness_score: 0.983,
+      landmark_count: 21,
+      landmarks: buildFixtureHandLandmarks(0.3),
+      skeleton_edges: HAND_21_EDGES,
+    },
+  ],
+  classification = {
+    status: 'model_unavailable',
+    model_status: 'unavailable',
+    adapter: 'alphabet-classifier-unconfigured',
+    input_spec_status: 'pending_ml_handoff',
+    label: null,
+    display_label: 'Chưa xác định',
+    confidence: null,
+    is_valid: false,
+    reason: 'model_unavailable',
+    notice: 'Chưa có model phân loại chữ cái chính thức.',
+  },
+} = {}) {
+  return {
+    frame_id: frameId,
+    pipeline_version: 'alphabet-landmarks-v1-provisional',
+    persisted: false,
+    image: {
+      width: 640,
+      height: 480,
+      media_type: 'image/jpeg',
+      byte_size: 4096,
+      input_mirrored: false,
+      backend_flipped: false,
+      coordinate_space: 'input_image_normalized',
+    },
+    detector: {
+      status: hands.length > 0 ? 'hand_detected' : 'no_hand',
+      backend: 'mediapipe_hand_landmarker',
+      mediapipe_version: '1.4.0',
+      hand_count: hands.length,
+      processing_time_ms: 95.4,
+      hands,
+    },
+    classification,
+  };
+}
+
+function createMockCanvasContext() {
+  return {
+    setTransform: vi.fn(),
+    clearRect: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    beginPath: vi.fn(),
+    rect: vi.fn(),
+    clip: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    stroke: vi.fn(),
+    arc: vi.fn(),
+    fill: vi.fn(),
+    drawImage: vi.fn(),
+  };
+}
+
+function createFakeMediaStream(deviceId = 'cam-1') {
+  const stop = vi.fn();
+  const track = {
+    kind: 'video',
+    stop,
+    onended: null,
+    getSettings: () => ({ deviceId, width: 640, height: 480 }),
+  };
+  return {
+    track,
+    stop,
+    stream: {
+      getTracks: () => [track],
+      getVideoTracks: () => [track],
+    },
   };
 }
 
@@ -124,773 +210,602 @@ function renderRecognitionPage() {
   );
 }
 
-let createObjectUrlSpy;
-let revokeObjectUrlSpy;
-let originalCreateObjectURL;
-let originalRevokeObjectURL;
-let urlCounter = 0;
-
-beforeEach(() => {
-  urlCounter = 0;
-  originalCreateObjectURL = URL.createObjectURL;
-  originalRevokeObjectURL = URL.revokeObjectURL;
-  createObjectUrlSpy = vi.fn(() => {
-    urlCounter += 1;
-    return `blob:http://localhost:5173/test-clip-${urlCounter}`;
-  });
-  revokeObjectUrlSpy = vi.fn();
-  Object.defineProperty(URL, 'createObjectURL', {
-    value: createObjectUrlSpy,
-    writable: true,
-    configurable: true,
-  });
-  Object.defineProperty(URL, 'revokeObjectURL', {
-    value: revokeObjectUrlSpy,
-    writable: true,
-    configurable: true,
-  });
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
-    setTransform: vi.fn(),
-    clearRect: vi.fn(),
-    save: vi.fn(),
-    restore: vi.fn(),
-    beginPath: vi.fn(),
-    moveTo: vi.fn(),
-    lineTo: vi.fn(),
-    stroke: vi.fn(),
-    arc: vi.fn(),
-    fill: vi.fn(),
-  });
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  Object.defineProperty(URL, 'createObjectURL', {
-    value: originalCreateObjectURL,
-    writable: true,
-    configurable: true,
-  });
-  Object.defineProperty(URL, 'revokeObjectURL', {
-    value: originalRevokeObjectURL,
-    writable: true,
-    configurable: true,
-  });
-});
-
-describe('Tiện ích dịch vụ Recognition & Skeleton (Unit)', () => {
-  it('sanitizeFilename tách basename an toàn và loại bỏ đường dẫn cục bộ', () => {
-    expect(sanitizeFilename('C:\\Users\\cyan\\Videos\\hello sign.mp4')).toBe('hello sign.mp4');
-    expect(sanitizeFilename('/tmp/dir/sample.webm')).toBe('sample.webm');
-    expect(sanitizeFilename('..')).toBeNull();
-    expect(sanitizeFilename('   ')).toBeNull();
-  });
-
-  it('resolveUploadContentType bỏ codec và fallback octet-stream khi MIME lạ', () => {
-    expect(resolveUploadContentType({ type: 'video/webm;codecs=vp9' })).toBe('video/webm');
-    expect(resolveUploadContentType({ type: 'video/mp4;codecs=avc1.42E01E' })).toBe('video/mp4');
-    expect(resolveUploadContentType({ type: 'text/plain' })).toBe('application/octet-stream');
-  });
-
-  it('resolveArtifactUrl chỉ cho phép đường dẫn API cục bộ, chặn origin ngoại lai', () => {
+describe('Alphabet Service & Hand Skeleton Utils (Unit)', () => {
+  it('computeCaptureDimensions giữ tỷ lệ khung hình, ưu tiên 640px cạnh dài và tuân thủ frame_limits', () => {
+    expect(computeCaptureDimensions(1280, 720, FIXTURE_CONFIG_READY.frame_limits)).toEqual({
+      width: 640,
+      height: 360,
+    });
+    expect(computeCaptureDimensions(640, 480, FIXTURE_CONFIG_READY.frame_limits)).toEqual({
+      width: 640,
+      height: 480,
+    });
+    expect(computeCaptureDimensions(480, 640, FIXTURE_CONFIG_READY.frame_limits)).toEqual({
+      width: 480,
+      height: 640,
+    });
+    expect(computeCaptureDimensions(320, 240, FIXTURE_CONFIG_READY.frame_limits)).toEqual({
+      width: 320,
+      height: 240,
+    });
     expect(
-      resolveArtifactUrl(`/api/vision/clips/${SAMPLE_CLIP_ID}/landmarks`, 'http://127.0.0.1:8000')
-    ).toBe(`http://127.0.0.1:8000/api/vision/clips/${SAMPLE_CLIP_ID}/landmarks`);
-
-    expect(() =>
-      resolveArtifactUrl('https://evil.example/api/vision/clips/1/landmarks', 'http://127.0.0.1:8000')
-    ).toThrow();
-    expect(() =>
-      resolveArtifactUrl('//evil.example/api/vision/clips/1/landmarks', 'http://127.0.0.1:8000')
-    ).toThrow();
-    expect(() => resolveArtifactUrl('/api/other/path', 'http://127.0.0.1:8000')).toThrow();
+      computeCaptureDimensions(800, 600, { min_width: 32, min_height: 32, max_width: 400, max_height: 400 })
+    ).toEqual({
+      width: 400,
+      height: 300,
+    });
+    expect(computeCaptureDimensions(16, 16, FIXTURE_CONFIG_READY.frame_limits)).toBeNull();
   });
 
-  it('findSkeletonFrameByTime chọn khung theo timestamp_ms, xử lý đầu/cuối clip chính xác', () => {
-    const frames = [
-      { timestamp_ms: 100, points_px: [], edges: [] },
-      { timestamp_ms: 450, points_px: [], edges: [] },
-      { timestamp_ms: 900, points_px: [], edges: [] },
-    ];
-    expect(findSkeletonFrameByTime(frames, 0).index).toBe(0);
-    expect(findSkeletonFrameByTime(frames, 0.42).index).toBe(1);
-    expect(findSkeletonFrameByTime(frames, 5.0).index).toBe(2);
-    expect(findSkeletonFrameByTime([], 0.5).frame).toBeNull();
-  });
+  it('drawLiveHandsSkeleton vẽ 0–2 tay từ landmarks/edges thật, bỏ qua điểm out-of-bounds và áp dụng clipping', () => {
+    const ctx = createMockCanvasContext();
 
-  it('computeVideoContentRect và projectSkeletonPoint giữ đúng tỷ lệ, offset letterbox/pillarbox và mirror', () => {
-    // Video dọc 480x848 trong khung ngang 600x400 -> pillarbox
-    const portraitRect = computeVideoContentRect(600, 400, 480, 848);
-    expect(portraitRect.offsetY).toBe(0);
-    expect(portraitRect.offsetX).toBeGreaterThan(0);
-    expect(portraitRect.drawHeight).toBeCloseTo(400, 3);
+    // 0 tay
+    const zeroStats = drawLiveHandsSkeleton(ctx, [], {
+      containerWidth: 640,
+      containerHeight: 480,
+      sourceWidth: 640,
+      sourceHeight: 480,
+      mirrorHorizontal: false,
+      visible: true,
+    });
+    expect(zeroStats.handCount).toBe(0);
+    expect(zeroStats.validLandmarkCount).toBe(0);
 
-    const pNormal = projectSkeletonPoint([120, 424], 480, 848, portraitRect, false);
-    const pMirrored = projectSkeletonPoint([120, 424], 480, 848, portraitRect, true);
-    expect(pNormal.y).toBeCloseTo(200, 2);
-    expect(pMirrored.y).toBeCloseTo(200, 2);
-    expect(pNormal.x + pMirrored.x).toBeCloseTo(600, 2);
-
-    // Điểm null / NaN / Infinity không được chiếu thành tọa độ giả
-    expect(projectSkeletonPoint(null, 480, 848, portraitRect, false)).toBeNull();
-    expect(projectSkeletonPoint([Number.NaN, 100], 480, 848, portraitRect, false)).toBeNull();
-    expect(projectSkeletonPoint([100, Infinity], 480, 848, portraitRect, false)).toBeNull();
-  });
-
-  it('drawSkeletonFrame bỏ qua điểm null/edge thiếu đầu mút và không phụ thuộc cứng số điểm', () => {
-    const mockCtx = {
-      clearRect: vi.fn(),
-      save: vi.fn(),
-      restore: vi.fn(),
-      beginPath: vi.fn(),
-      moveTo: vi.fn(),
-      lineTo: vi.fn(),
-      stroke: vi.fn(),
-      arc: vi.fn(),
-      fill: vi.fn(),
+    // 2 tay có 1 điểm in_bounds=false và 1 điểm NaN
+    const hand1 = {
+      handedness: 'left',
+      landmarks: [
+        { index: 0, x: 0.2, y: 0.8, in_bounds: true },
+        { index: 1, x: 0.25, y: 0.6, in_bounds: true },
+        { index: 2, x: 1.15, y: 0.4, in_bounds: false },
+      ],
+      skeleton_edges: [[0, 1], [1, 2]],
+    };
+    const hand2 = {
+      handedness: 'right',
+      landmarks: [
+        { index: 0, x: 0.7, y: 0.8, in_bounds: true },
+        { index: 1, x: Number.NaN, y: 0.5, in_bounds: true },
+      ],
+      skeleton_edges: [[0, 1]],
     };
 
-    const stats = drawSkeletonFrame(
-      mockCtx,
+    const twoStats = drawLiveHandsSkeleton(ctx, [hand1, hand2], {
+      containerWidth: 800,
+      containerHeight: 450,
+      sourceWidth: 640,
+      sourceHeight: 480,
+      mirrorHorizontal: false,
+      visible: true,
+    });
+    expect(twoStats.handCount).toBe(2);
+    expect(twoStats.validLandmarkCount).toBe(3);
+    expect(twoStats.drawnEdgesCount).toBe(1);
+    expect(twoStats.skippedOutOfBoundsCount).toBe(2);
+    expect(ctx.clip).toHaveBeenCalledTimes(1);
+
+    // Kiểm tra chiếu bất đối xứng và phép lật gương đơn lẻ
+    const rect = { offsetX: 100, offsetY: 0, drawWidth: 600, drawHeight: 450 };
+    const normalPt = projectNormalizedHandLandmark({ index: 8, x: 0.2, y: 0.3, in_bounds: true }, rect, false);
+    const mirrorPt = projectNormalizedHandLandmark({ index: 8, x: 0.2, y: 0.3, in_bounds: true }, rect, true);
+    expect(normalPt.x).toBeCloseTo(220, 4);
+    expect(mirrorPt.x).toBeCloseTo(580, 4);
+    expect(normalPt.y).toBeCloseTo(mirrorPt.y, 4);
+  });
+
+  it('drawGuideHandSkeleton tự căn khung mẫu bàn tay hợp lệ', () => {
+    const ctx = createMockCanvasContext();
+    const stats = drawGuideHandSkeleton(
+      ctx,
       {
-        timestamp_ms: 0,
-        points_px: [
-          [100, 100],
-          [200, 100],
-          null,
-          [Number.NaN, 50],
-        ],
-        edges: [
-          [0, 1], // hợp lệ
-          [1, 2], // đầu mút 2 là null -> phải bỏ qua
-          [0, 99], // vượt biên -> phải bỏ qua
-        ],
+        handedness: 'right',
+        landmarks: buildFixtureHandLandmarks(0.35),
+        skeleton_edges: HAND_21_EDGES,
       },
-      {
-        containerWidth: 400,
-        containerHeight: 400,
-        videoWidth: 400,
-        videoHeight: 400,
-        visible: true,
-      }
+      { width: 280, height: 220 }
     );
-
-    expect(stats.validPointsCount).toBe(2);
-    expect(stats.drawnEdgesCount).toBe(1);
-    expect(mockCtx.arc).toHaveBeenCalledTimes(2);
-    // Mỗi cạnh vẽ 2 lớp stroke (viền mực đen + màu nổi)
-    expect(mockCtx.lineTo).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('Trang Nhận diện tự do — RecognitionPage (Phase 05)', () => {
-  it('TC01: hiển thị trạng thái chế độ thật từ GET /api/recognition/status, Real bị khóa không fallback', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(makeJsonResponse(200, STATUS_MOCK_READY));
-
-    renderRecognitionPage();
-
-    await waitFor(() => {
-      expect(screen.getByText('mock-deterministic-v1', { exact: false })).toBeInTheDocument();
-    });
-
-    const mockRadio = screen.getByRole('radio', { name: /Chế độ giả lập/i });
-    const realRadio = screen.getByRole('radio', { name: /Chế độ thật/i });
-    expect(mockRadio).toBeEnabled();
-    expect(mockRadio).toHaveAttribute('aria-checked', 'true');
-    expect(realRadio).toBeDisabled();
-    expect(screen.getByText(/Chưa khả dụng \(Phase 10\)/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Mỗi chuyển động, một lời nói/i)).not.toBeInTheDocument();
+    expect(stats.validLandmarkCount).toBe(21);
+    expect(stats.drawnEdgesCount).toBe(21);
   });
 
-  it('TC01: khi backend mất kết nối ở /status, báo lỗi rõ và có nút thử lại, không bịa trạng thái', async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(makeJsonResponse(200, STATUS_MOCK_READY));
+  it('resolveAlphabetOutput không lấy detector score và luôn trả Chưa xác định khi chưa hợp lệ', () => {
+    expect(
+      resolveAlphabetOutput({
+        status: 'model_unavailable',
+        label: null,
+        display_label: 'Chưa xác định',
+        confidence: null,
+        is_valid: false,
+      })
+    ).toMatchObject({ displayLabel: 'Chưa xác định', isRecognized: false, confidence: null });
 
-    const user = userEvent.setup();
-    renderRecognitionPage();
+    expect(
+      resolveAlphabetOutput({
+        status: 'no_hand',
+        label: null,
+        display_label: 'Chưa xác định',
+        confidence: null,
+        is_valid: false,
+      })
+    ).toMatchObject({ displayLabel: 'Chưa xác định', isRecognized: false, confidence: null });
 
-    await waitFor(() => {
-      expect(screen.getByText(/Không lấy được trạng thái từ GET \/api\/recognition\/status/i)).toBeInTheDocument();
-    });
-    expect(screen.queryByRole('radio', { name: /Chế độ giả lập/i })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Thử kết nối lại/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('radio', { name: /Chế độ giả lập/i })).toBeInTheDocument();
-    });
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(
+      resolveAlphabetOutput({
+        status: 'ok',
+        label: 'Đ',
+        display_label: 'Đ',
+        confidence: 0.91,
+        is_valid: true,
+      })
+    ).toMatchObject({ displayLabel: 'Đ', isRecognized: true, confidence: 0.91 });
   });
 
-  it('TC03, TC04 & TC05: tải MP4 -> gửi raw bytes -> GET artifact -> POST recognition -> hiển thị Mock Mode & Skeleton', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (url.endsWith('/api/recognition/status')) {
-        return makeJsonResponse(200, STATUS_MOCK_READY);
-      }
-      if (url.includes('/api/vision/clips?')) {
-        expect(init.method).toBe('POST');
-        expect(init.headers['Content-Type']).toBe('video/mp4');
+  it('sendAlphabetFrame gửi raw binary đúng Content-Type/query và fetchAlphabetGuide encode Unicode Đ', async () => {
+    const fetchMock = vi.fn(async (url, init) => {
+      if (url.includes('/api/alphabet/frame')) {
+        expect(url).toContain('input_mirrored=false');
+        expect(url).toContain('frame_id=s1%3A1');
+        expect(url).not.toContain('selected_letter');
+        expect(init.headers['Content-Type']).toBe('image/jpeg');
         expect(init.body).toBeInstanceOf(Blob);
-        expect(url).toContain('mirrored=false');
-        expect(url).toContain('filename=sign-demo.mp4');
-        return makeJsonResponse(201, SAMPLE_VISION_OK);
+        return makeJsonResponse(200, makeFrameResponse({ frameId: 's1:1' }));
       }
-      if (url.endsWith(`/api/vision/clips/${SAMPLE_CLIP_ID}/landmarks`)) {
-        return makeJsonResponse(200, SAMPLE_ARTIFACT_OK);
-      }
-      if (url.endsWith('/api/recognition')) {
-        expect(init.method).toBe('POST');
-        expect(init.headers['Content-Type']).toBe('application/json');
-        expect(JSON.parse(init.body)).toEqual({
-          clip_id: SAMPLE_CLIP_ID,
-          mode: 'mock',
-        });
-        return makeJsonResponse(200, SAMPLE_RECOGNITION_OK);
-      }
-      throw new Error(`Unexpected URL: ${url}`);
+      expect(url).toContain('/api/alphabet/guides/%C4%90');
+      return makeJsonResponse(200, {
+        letter: 'Đ',
+        status: 'unavailable',
+        available: false,
+        skeleton: null,
+        message: 'Chưa có mẫu hướng dẫn cho chữ Đ.',
+      });
     });
 
-    const user = userEvent.setup();
-    renderRecognitionPage();
-
-    await waitFor(() => {
-      expect(screen.getByRole('radio', { name: /Chế độ giả lập/i })).toBeEnabled();
-    });
-
-    const fileInput = document.getElementById('recognition-video-input');
-    const mp4File = new File([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112])], 'sign-demo.mp4', {
-      type: 'video/mp4',
-    });
-    await user.upload(fileInput, mp4File);
-
-    expect(screen.getByText('sign-demo.mp4')).toBeInTheDocument();
-    expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
-
-    await user.click(screen.getByRole('button', { name: /Phân tích ký hiệu/i }));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('recognition-label')).toHaveTextContent('mock_09');
-    });
-
-    expect(screen.getByTestId('recognition-score')).toHaveTextContent('0.919');
-    expect(screen.getAllByText(/Chế độ giả lập \(Mock Mode\)/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/độ chính xác, xác suất mô hình học máy/i)).toBeInTheDocument();
-    expect(screen.getByText(/Khung 1\/2 · 0 ms · 2\/3 điểm hợp lệ/i)).toBeInTheDocument();
-
-    // Kiểm tra đồng bộ seek sang khung không có điểm hợp lệ (650ms -> 0/3 điểm)
-    const videoEl = screen.getByLabelText(/Khung xem trước video ký hiệu/i);
-    Object.defineProperty(videoEl, 'currentTime', { value: 0.65, writable: true, configurable: true });
-    fireEvent(videoEl, new Event('seeked'));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Khung 2\/2 · 650 ms · 0\/3 điểm hợp lệ/i)).toBeInTheDocument();
-    });
-    expect(
-      screen.getByText(/không phát hiện điểm bàn tay\/thân trên hợp lệ/i)
-    ).toBeInTheDocument();
-
-    // Kiểm tra nút bật/tắt Skeleton và lật gương đồng bộ
-    const toggleSkeletonBtn = screen.getByRole('button', { name: /Đang hiện Skeleton/i });
-    await user.click(toggleSkeletonBtn);
-    expect(screen.getByTestId('skeleton-canvas')).toHaveAttribute('data-overlay-visible', 'false');
-
-    const mirrorBtn = screen.getByRole('button', { name: /Lật gương khung xem: Tắt/i });
-    expect(mirrorBtn).toHaveAttribute('aria-pressed', 'false');
-    expect(videoEl).toHaveAttribute('data-mirrored', 'false');
-    expect(videoEl).not.toHaveClass('is-mirrored');
-
-    await user.click(mirrorBtn);
-    expect(screen.getByRole('button', { name: /Lật gương khung xem: Bật/i })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    );
-    expect(screen.getByTestId('skeleton-canvas')).toHaveAttribute('data-mirrored', 'true');
-    expect(videoEl).toHaveAttribute('data-mirrored', 'true');
-    expect(videoEl).toHaveClass('is-mirrored');
-
-    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    const blob = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' });
+    await sendAlphabetFrame({ blob, frameId: 's1:1', fetchImpl: fetchMock });
+    const guide = await fetchAlphabetGuide('Đ', { fetchImpl: fetchMock });
+    expect(guide.letter).toBe('Đ');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+});
 
-  it('TC05: khi Vision trả insufficient_data, hiển thị Skeleton + hướng dẫn và không gọi POST /api/recognition', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (url.endsWith('/api/recognition/status')) {
-        return makeJsonResponse(200, STATUS_MOCK_READY);
-      }
-      if (url.includes('/api/vision/clips?')) {
-        return makeJsonResponse(201, { ...SAMPLE_VISION_OK, status: 'insufficient_data' });
-      }
-      if (url.endsWith(`/api/vision/clips/${SAMPLE_CLIP_ID}/landmarks`)) {
-        return makeJsonResponse(200, { ...SAMPLE_ARTIFACT_OK, status: 'insufficient_data' });
-      }
-      if (url.endsWith('/api/recognition')) {
-        throw new Error('Không được gọi POST /api/recognition khi Vision trả insufficient_data');
-      }
-      throw new Error(`Unexpected URL: ${url}`);
+describe('RecognitionPage — Phase 08 Alphabet Recognition Refactor (Integration)', () => {
+  let mockCtx;
+  let originalGetContext;
+  let originalToBlob;
+  let originalMediaDevices;
+  let enumerateDevicesMock;
+  let getUserMediaMock;
+
+  beforeEach(() => {
+    mockCtx = createMockCanvasContext();
+    originalGetContext = HTMLCanvasElement.prototype.getContext;
+    originalToBlob = HTMLCanvasElement.prototype.toBlob;
+    originalMediaDevices = navigator.mediaDevices;
+
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => mockCtx);
+    HTMLCanvasElement.prototype.toBlob = vi.fn((cb, type = 'image/jpeg') => {
+      cb(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9])], { type }));
     });
 
-    const user = userEvent.setup();
-    renderRecognitionPage();
-
-    await waitFor(() => {
-      expect(screen.getByRole('radio', { name: /Chế độ giả lập/i })).toBeEnabled();
+    // Giả lập video kích thước 640x480 sẵn sàng capture
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', {
+      configurable: true,
+      get: () => 640,
     });
-
-    const fileInput = document.getElementById('recognition-video-input');
-    const mp4File = new File([new Uint8Array([1, 2, 3, 4])], 'blank.mp4', { type: 'video/mp4' });
-    await user.upload(fileInput, mp4File);
-    await user.click(screen.getByRole('button', { name: /Phân tích ký hiệu/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Không đủ dữ liệu để nhận diện \(insufficient_data\)/i)).toBeInTheDocument();
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', {
+      configurable: true,
+      get: () => 480,
     });
-    expect(screen.getByText(/thấy rõ cả hai vai và hai bàn tay/i)).toBeInTheDocument();
-    expect(screen.queryByTestId('recognition-label')).not.toBeInTheDocument();
-    expect(fetchSpy).toHaveBeenCalledTimes(3);
-  });
+    Object.defineProperty(HTMLMediaElement.prototype, 'readyState', {
+      configurable: true,
+      get: () => 4,
+    });
+    HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
 
-  it('TC05: khi POST /api/recognition trả 503 real_model_unavailable, không fallback sang Mock Mode', async () => {
-    const realDefaultStatus = {
-      default_mode: 'real',
-      supported_pipeline_versions: ['0.1.0-provisional'],
-      modes: {
-        mock: STATUS_MOCK_READY.modes.mock,
-        real: {
-          available: true,
-          is_mock: false,
-          adapter: 'real-probe',
-          reason: null,
-        },
+    enumerateDevicesMock = vi.fn().mockResolvedValue([
+      { kind: 'videoinput', deviceId: 'cam-1', label: 'Webcam Fixture 1' },
+      { kind: 'videoinput', deviceId: 'cam-2', label: 'Webcam Fixture 2' },
+    ]);
+    getUserMediaMock = vi.fn();
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        enumerateDevices: enumerateDevicesMock,
+        getUserMedia: getUserMediaMock,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
       },
-    };
+    });
+  });
 
-    const recognitionModesCalled = [];
+  afterEach(() => {
+    HTMLCanvasElement.prototype.getContext = originalGetContext;
+    HTMLCanvasElement.prototype.toBlob = originalToBlob;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: originalMediaDevices,
+    });
+    vi.restoreAllMocks();
+  });
+
+  it('TC01: hiển thị trang Recognition mới với đủ 23 nút chữ, camera tắt mặc định, không có upload/clip/slogan', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url.endsWith('/api/alphabet/config')) {
+        return makeJsonResponse(200, FIXTURE_CONFIG_READY);
+      }
+      if (url.endsWith('/api/alphabet/guides')) {
+        return makeJsonResponse(200, FIXTURE_GUIDES_UNAVAILABLE);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    renderRecognitionPage();
+
+    expect(screen.getByRole('heading', { name: 'Nhận diện bảng chữ cái' })).toBeInTheDocument();
+    expect(screen.getByTestId('alphabet-output-value')).toHaveTextContent('Chưa xác định');
+    expect(screen.getByTestId('alphabet-live-viewport')).toHaveAttribute('data-mirrored', 'false');
+    expect(screen.getByRole('button', { name: /Lật gương xem trước: Tắt/i })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+
+    // Không tự bật camera khi chưa cấp quyền
+    expect(getUserMediaMock).not.toHaveBeenCalled();
+
+    // Không còn luồng upload/clip/mock-real từ Phase 05 và không có slogan
+    expect(screen.queryByText(/Tải tệp MP4/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Chế độ giả lập/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bắt đầu ghi/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mỗi chuyển động, một lời nói/i)).not.toBeInTheDocument();
+
+    // Đủ chính xác 23 nút chữ cái theo thứ tự backend
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /^Xem mẫu hướng dẫn chữ /i })).toHaveLength(23);
+    });
+    const letterButtons = screen.getAllByRole('button', { name: /^Xem mẫu hướng dẫn chữ /i });
+    expect(letterButtons.map((btn) => btn.textContent)).toEqual(TARGET_23_LETTERS);
+    expect(screen.queryByRole('button', { name: /^Xem mẫu hướng dẫn chữ Ă$/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('alphabet-model-unavailable-note')).toBeInTheDocument();
+  });
+
+  it('TC02 & TC03 & TC04: bật camera gửi raw JPEG (1 request in-flight), mirror 1 lần, không lấy handedness_score làm confidence và dọn dẹp khi tắt/rời trang', async () => {
+    const user = userEvent.setup();
+    const fakeCam1 = createFakeMediaStream('cam-1');
+    const fakeCam2 = createFakeMediaStream('cam-2');
+    getUserMediaMock.mockResolvedValueOnce(fakeCam1.stream).mockResolvedValueOnce(fakeCam2.stream);
+
+    let inFlightCount = 0;
+    let maxInFlight = 0;
+    const frameRequests = [];
+    let frameCallIndex = 0;
+
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (url.endsWith('/api/recognition/status')) {
-        return makeJsonResponse(200, realDefaultStatus);
+      if (url.endsWith('/api/alphabet/config')) {
+        return makeJsonResponse(200, FIXTURE_CONFIG_READY);
       }
-      if (url.includes('/api/vision/clips?')) {
-        return makeJsonResponse(201, SAMPLE_VISION_OK);
+      if (url.endsWith('/api/alphabet/guides')) {
+        return makeJsonResponse(200, FIXTURE_GUIDES_UNAVAILABLE);
       }
-      if (url.endsWith(`/api/vision/clips/${SAMPLE_CLIP_ID}/landmarks`)) {
-        return makeJsonResponse(200, SAMPLE_ARTIFACT_OK);
+      if (url.includes('/api/alphabet/frame')) {
+        inFlightCount += 1;
+        maxInFlight = Math.max(maxInFlight, inFlightCount);
+        frameCallIndex += 1;
+        const parsed = new URL(url);
+        const frameId = parsed.searchParams.get('frame_id');
+        frameRequests.push({
+          url,
+          frameId,
+          inputMirrored: parsed.searchParams.get('input_mirrored'),
+          contentType: init.headers['Content-Type'],
+        });
+
+        await new Promise((r) => setTimeout(r, 25));
+        inFlightCount -= 1;
+
+        if (frameCallIndex === 1) {
+          // Trả 1 bàn tay có handedness_score=0.983 nhưng model_unavailable -> output vẫn phải "Chưa xác định"
+          return makeJsonResponse(200, makeFrameResponse({ frameId }));
+        }
+        if (frameCallIndex === 2) {
+          // Fixture mô phỏng backend trả chữ hợp lệ (chỉ kiểm chứng UI contract)
+          return makeJsonResponse(
+            200,
+            makeFrameResponse({
+              frameId,
+              classification: {
+                status: 'ok',
+                model_status: 'ready',
+                adapter: 'fixture-adapter',
+                input_spec_status: 'ready',
+                label: 'Đ',
+                display_label: 'Đ',
+                confidence: 0.91,
+                is_valid: true,
+                reason: null,
+                notice: null,
+              },
+            })
+          );
+        }
+        // Frame thứ 3 không có tay -> phải reset về "Chưa xác định" (không giữ stale Đ)
+        return makeJsonResponse(
+          200,
+          makeFrameResponse({
+            frameId,
+            hands: [],
+            classification: {
+              status: 'no_hand',
+              model_status: 'ready',
+              adapter: 'fixture-adapter',
+              input_spec_status: 'ready',
+              label: null,
+              display_label: 'Chưa xác định',
+              confidence: null,
+              is_valid: false,
+              reason: 'no_hand',
+              notice: null,
+            },
+          })
+        );
       }
-      if (url.endsWith('/api/recognition')) {
-        const body = JSON.parse(init.body);
-        recognitionModesCalled.push(body.mode);
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const { unmount } = renderRecognitionPage();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /^Xem mẫu hướng dẫn chữ Đ$/i })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Bật camera/i }));
+
+    await waitFor(() => {
+      expect(frameRequests.length).toBeGreaterThanOrEqual(1);
+    });
+
+    expect(maxInFlight).toBe(1);
+    expect(frameRequests[0].inputMirrored).toBe('false');
+    expect(frameRequests[0].contentType).toBe('image/jpeg');
+    expect(frameRequests[0].url).not.toContain('selected_letter');
+
+    // Khung 1 có handedness_score=0.983 nhưng model unavailable -> không hiện 98% và output là "Chưa xác định"
+    expect(screen.queryByText(/98%/)).not.toBeInTheDocument();
+
+    // Bật lật gương xem trước -> chỉ bật class is-mirrored 1 lần trên viewport, request vẫn gửi input_mirrored=false
+    await user.click(screen.getByRole('button', { name: /Lật gương xem trước: Tắt/i }));
+    expect(screen.getByTestId('alphabet-live-viewport')).toHaveAttribute('data-mirrored', 'true');
+    expect(screen.getByTestId('alphabet-live-viewport')).toHaveClass('is-mirrored');
+
+    // Đợi khung 2 (fixture nhận chữ Đ) rồi khung 3 (no_hand reset về Chưa xác định)
+    await waitFor(() => {
+      expect(frameRequests.length).toBeGreaterThanOrEqual(3);
+    });
+    expect(frameRequests.every((req) => req.inputMirrored === 'false')).toBe(true);
+    await waitFor(() => {
+      expect(screen.getByTestId('alphabet-output-value')).toHaveTextContent('Chưa xác định');
+    });
+
+    // Đổi thiết bị camera -> dừng track cũ và tạo session mới
+    const deviceSelect = screen.getByLabelText('Chọn thiết bị camera');
+    await user.selectOptions(deviceSelect, 'cam-2');
+    await waitFor(() => {
+      expect(fakeCam1.stop).toHaveBeenCalled();
+      expect(getUserMediaMock).toHaveBeenCalledTimes(2);
+    });
+
+    // Unmount -> dừng toàn bộ track cam-2
+    unmount();
+    expect(fakeCam2.stop).toHaveBeenCalled();
+  });
+
+  it('TC02: xử lý quyền camera bị từ chối và lỗi detector_unavailable mà không loop spam', async () => {
+    const user = userEvent.setup();
+    const deniedErr = new DOMException('Permission denied', 'NotAllowedError');
+    const fakeCam = createFakeMediaStream('cam-1');
+    getUserMediaMock.mockRejectedValueOnce(deniedErr).mockResolvedValueOnce(fakeCam.stream);
+
+    let framePostCount = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url.endsWith('/api/alphabet/config')) {
+        return makeJsonResponse(200, FIXTURE_CONFIG_READY);
+      }
+      if (url.endsWith('/api/alphabet/guides')) {
+        return makeJsonResponse(200, FIXTURE_GUIDES_UNAVAILABLE);
+      }
+      if (url.includes('/api/alphabet/frame')) {
+        framePostCount += 1;
         return makeJsonResponse(503, {
-          detail: {
-            code: 'real_model_unavailable',
-            message: 'Real Mode unavailable',
+          detail: { code: 'detector_unavailable', message: 'Missing hand_landmarker.task' },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    renderRecognitionPage();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Bật camera/i })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Bật camera/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/chưa được cấp quyền truy cập camera/i)).toBeInTheDocument();
+    });
+
+    // Thử bật lại -> gặp 503 detector_unavailable -> tạm dừng vòng lặp, không spam request
+    await user.click(screen.getByRole('button', { name: /Thử bật lại/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Tạm dừng gửi khung hình tới backend/i)).toBeInTheDocument();
+    });
+    const countAfterPause = framePostCount;
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(framePostCount).toBe(countAfterPause);
+    expect(screen.getByTestId('alphabet-output-value')).toHaveTextContent('Chưa xác định');
+  });
+
+  it('TC02: hủy request đang in-flight và bỏ qua response stale khi tắt camera đột ngột hoặc gặp lỗi timeout', async () => {
+    const user = userEvent.setup();
+    const fakeCam = createFakeMediaStream('cam-1');
+    getUserMediaMock.mockResolvedValue(fakeCam.stream);
+
+    let capturedSignal = null;
+    let resolveDelayedFrame = null;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (url.endsWith('/api/alphabet/config')) {
+        return makeJsonResponse(200, FIXTURE_CONFIG_READY);
+      }
+      if (url.endsWith('/api/alphabet/guides')) {
+        return makeJsonResponse(200, FIXTURE_GUIDES_UNAVAILABLE);
+      }
+      if (url.includes('/api/alphabet/frame')) {
+        capturedSignal = init.signal;
+        const frameId = new URL(url).searchParams.get('frame_id');
+        return new Promise((resolve) => {
+          resolveDelayedFrame = () =>
+            resolve(
+              makeJsonResponse(
+                200,
+                makeFrameResponse({
+                  frameId,
+                  classification: {
+                    status: 'ok',
+                    model_status: 'ready',
+                    adapter: 'fixture',
+                    input_spec_status: 'ready',
+                    label: 'A',
+                    display_label: 'A',
+                    confidence: 0.95,
+                    is_valid: true,
+                    reason: null,
+                    notice: null,
+                  },
+                })
+              )
+            );
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    renderRecognitionPage();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Bật camera/i })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Bật camera/i }));
+    await waitFor(() => {
+      expect(capturedSignal).not.toBeNull();
+    });
+
+    // Tắt camera khi request đang bay -> signal phải bị abort, track dừng và response trễ bị loại bỏ
+    await user.click(screen.getByRole('button', { name: /Tắt camera/i }));
+    expect(capturedSignal.aborted).toBe(true);
+    expect(fakeCam.stop).toHaveBeenCalled();
+
+    await act(async () => {
+      resolveDelayedFrame?.();
+    });
+    expect(screen.getByTestId('alphabet-output-value')).toHaveTextContent('Chưa xác định');
+  });
+
+  it('TC05: 23 nút guide hỗ trợ Đ Unicode, trạng thái unavailable/available, lỗi/retry và bỏ stale khi đổi chữ nhanh', async () => {
+    const user = userEvent.setup();
+    let resolveLetterA;
+    let letterAFetchCount = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url.endsWith('/api/alphabet/config')) {
+        return makeJsonResponse(200, FIXTURE_CONFIG_READY);
+      }
+      if (url.endsWith('/api/alphabet/guides')) {
+        return makeJsonResponse(200, FIXTURE_GUIDES_UNAVAILABLE);
+      }
+      if (url.endsWith('/api/alphabet/guides/A')) {
+        letterAFetchCount += 1;
+        if (letterAFetchCount === 1) {
+          return new Promise((resolve) => {
+            resolveLetterA = () =>
+              resolve(
+                makeJsonResponse(200, {
+                  letter: 'A',
+                  status: 'unavailable',
+                  available: false,
+                  skeleton: null,
+                  message: 'Phản hồi chậm cho chữ A',
+                })
+              );
+          });
+        }
+        return makeJsonResponse(503, {
+          detail: { code: 'guide_error', message: 'Lỗi tạm thời khi tải mẫu A' },
+        });
+      }
+      if (url.endsWith('/api/alphabet/guides/%C4%90')) {
+        return makeJsonResponse(200, {
+          letter: 'Đ',
+          status: 'unavailable',
+          available: false,
+          skeleton: null,
+          reason: 'guide_not_handed_off',
+          message: 'Chưa có dữ liệu Skeleton hướng dẫn chính thức cho chữ Đ.',
+        });
+      }
+      if (url.endsWith('/api/alphabet/guides/B')) {
+        return makeJsonResponse(200, {
+          letter: 'B',
+          status: 'available',
+          available: true,
+          source: 'Fixture kỹ thuật thử nghiệm',
+          specification_version: 'guide-fixture-v1',
+          skeleton: {
+            handedness: 'right',
+            landmarks: buildFixtureHandLandmarks(0.3),
+            skeleton_edges: HAND_21_EDGES,
+            note: 'Ghi chú mẫu kỹ thuật cho chữ B.',
           },
         });
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
 
-    const user = userEvent.setup();
     renderRecognitionPage();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Xem mẫu hướng dẫn chữ A' })).toBeInTheDocument();
+    });
+
+    // Bấm nhanh A rồi Đ -> response A đến muộn phải bị bỏ qua
+    await user.click(screen.getByRole('button', { name: 'Xem mẫu hướng dẫn chữ A' }));
+    await user.click(screen.getByRole('button', { name: 'Xem mẫu hướng dẫn chữ Đ' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: /Chế độ thật/i })).toHaveAttribute(
-        'aria-checked',
-        'true'
-      );
+      expect(screen.getByTestId('guide-unavailable-state')).toBeInTheDocument();
+      expect(screen.getByText('Chưa có mẫu hướng dẫn')).toBeInTheDocument();
+      expect(screen.getByText(/chính thức cho chữ Đ/i)).toBeInTheDocument();
     });
+    expect(screen.queryByTestId('guide-skeleton-canvas')).not.toBeInTheDocument();
 
-    const fileInput = document.getElementById('recognition-video-input');
-    await user.upload(fileInput, new File([new Uint8Array([1, 2, 3])], 'clip.mp4', { type: 'video/mp4' }));
-    await user.click(screen.getByRole('button', { name: /Phân tích ký hiệu/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Real Mode chưa khả dụng \(Phase 10\)/i)).toBeInTheDocument();
-    });
-    expect(recognitionModesCalled).toEqual(['real']);
-    expect(screen.queryByTestId('recognition-label')).not.toBeInTheDocument();
-  });
-
-  it('TC06: chặn tệp vượt 32 MiB và ngăn phản hồi cũ lẫn sang clip mới', async () => {
-    let resolveSlowUpload;
-    vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
-      if (url.endsWith('/api/recognition/status')) {
-        return Promise.resolve(makeJsonResponse(200, STATUS_MOCK_READY));
-      }
-      if (url.includes('first.mp4')) {
-        return new Promise((resolve) => {
-          resolveSlowUpload = resolve;
-        });
-      }
-      if (url.includes('second.mp4')) {
-        return Promise.resolve(
-          makeJsonResponse(201, {
-            ...SAMPLE_VISION_OK,
-            id: SECOND_CLIP_ID,
-            artifact_url: `/api/vision/clips/${SECOND_CLIP_ID}/landmarks`,
-          })
-        );
-      }
-      if (url.endsWith(`/api/vision/clips/${SECOND_CLIP_ID}/landmarks`)) {
-        return Promise.resolve(makeJsonResponse(200, { ...SAMPLE_ARTIFACT_OK, id: SECOND_CLIP_ID }));
-      }
-      if (url.endsWith('/api/recognition')) {
-        return Promise.resolve(
-          makeJsonResponse(200, {
-            ...SAMPLE_RECOGNITION_OK,
-            clip_id: SECOND_CLIP_ID,
-            label: 'mock_02',
-            mock_score: 0.777,
-          })
-        );
-      }
-      return Promise.reject(new Error(`Unexpected URL: ${url}`));
-    });
-
-    const user = userEvent.setup();
-    renderRecognitionPage();
-
-    await waitFor(() => {
-      expect(screen.getByRole('radio', { name: /Chế độ giả lập/i })).toBeEnabled();
-    });
-
-    const fileInput = document.getElementById('recognition-video-input');
-
-    // 1. Tệp giả lập kích thước > 32 MiB bị chặn gửi
-    const hugeFile = new File([new Uint8Array([1])], 'huge.mp4', { type: 'video/mp4' });
-    Object.defineProperty(hugeFile, 'size', { value: CLIP_LIMITS.maxBytes + 1024 });
-    await user.upload(fileInput, hugeFile);
-    expect(screen.getByText(/vượt quá giới hạn tối đa 32 MiB/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Phân tích ký hiệu/i })).toBeDisabled();
-
-    // 2. Gửi clip 1 chậm, hủy yêu cầu, thay clip 2 và xác minh phản hồi cũ của clip 1 bị bỏ qua
-    await user.upload(fileInput, new File([new Uint8Array([1, 2])], 'first.mp4', { type: 'video/mp4' }));
-    await user.click(screen.getByRole('button', { name: /Phân tích ký hiệu/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Hủy yêu cầu/i })).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: /Hủy yêu cầu/i }));
-    await user.upload(fileInput, new File([new Uint8Array([3, 4])], 'second.mp4', { type: 'video/mp4' }));
-    await user.click(screen.getByRole('button', { name: /Phân tích ký hiệu/i }));
-
-    // Hoàn tất phản hồi cũ từ clip 1 sau khi clip 2 đã chạy
+    // Giải phóng phản hồi cũ của A -> UI vẫn giữ nguyên chữ Đ
     await act(async () => {
-      resolveSlowUpload?.(makeJsonResponse(201, SAMPLE_VISION_OK));
+      resolveLetterA?.();
     });
+    expect(screen.getByText(/chính thức cho chữ Đ/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Phản hồi chậm cho chữ A/i)).not.toBeInTheDocument();
 
+    // Bấm chữ B có dữ liệu guide fixture hợp lệ -> vẽ Skeleton mẫu và hiện nguồn/ghi chú
+    await user.click(screen.getByRole('button', { name: 'Xem mẫu hướng dẫn chữ B' }));
     await waitFor(() => {
-      expect(screen.getByTestId('recognition-label')).toHaveTextContent('mock_02');
-    });
-    expect(screen.getByText(SECOND_CLIP_ID)).toBeInTheDocument();
-    expect(screen.queryByText(SAMPLE_CLIP_ID)).not.toBeInTheDocument();
-  });
-
-  it('TC02: webcam chỉ xin quyền khi bấm Bật camera, ghi 1 clip Blob và dừng toàn bộ track khi rời trang', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(makeJsonResponse(200, STATUS_MOCK_READY));
-
-    const stopTrackSpy = vi.fn();
-    const fakeStream = {
-      getTracks: () => [{ stop: stopTrackSpy, onended: null }],
-      getVideoTracks: () => [{ stop: stopTrackSpy, onended: null }],
-    };
-    const getUserMediaMock = vi.fn().mockResolvedValue(fakeStream);
-
-    const originalMediaDevices = navigator.mediaDevices;
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: getUserMediaMock },
-      configurable: true,
+      expect(screen.getByTestId('guide-skeleton-canvas')).toBeInTheDocument();
+      expect(screen.getByText('Fixture kỹ thuật thử nghiệm')).toBeInTheDocument();
+      expect(screen.getByText('Ghi chú mẫu kỹ thuật cho chữ B.')).toBeInTheDocument();
     });
 
-    let recorderInstance = null;
-    class FakeMediaRecorder {
-      static isTypeSupported(mime) {
-        return mime === 'video/webm;codecs=vp9' || mime === 'video/webm';
-      }
-      constructor(stream, options = {}) {
-        this.stream = stream;
-        this.mimeType = options.mimeType || 'video/webm';
-        this.state = 'inactive';
-        recorderInstance = this;
-      }
-      start() {
-        this.state = 'recording';
-      }
-      stop() {
-        if (this.state === 'inactive') return;
-        this.state = 'inactive';
-        if (typeof this.ondataavailable === 'function') {
-          this.ondataavailable({ data: new Blob([new Uint8Array([9, 8, 7])], { type: 'video/webm' }) });
-        }
-        if (typeof this.onstop === 'function') {
-          this.onstop();
-        }
-      }
-    }
-
-    const originalMediaRecorder = globalThis.MediaRecorder;
-    globalThis.MediaRecorder = FakeMediaRecorder;
-
-    try {
-      const user = userEvent.setup();
-      const { unmount } = renderRecognitionPage();
-
-      // Chưa xin quyền camera khi chỉ mới mở trang
-      expect(getUserMediaMock).not.toHaveBeenCalled();
-
-      await user.click(screen.getByRole('tab', { name: /Webcam trực tiếp/i }));
-      expect(getUserMediaMock).not.toHaveBeenCalled();
-
-      await user.click(screen.getByRole('button', { name: /Bật camera/i }));
-      await waitFor(() => {
-        expect(getUserMediaMock).toHaveBeenCalledTimes(1);
-      });
-      // Đảm bảo không yêu cầu âm thanh
-      expect(getUserMediaMock.mock.calls[0][0].audio).toBe(false);
-
-      await user.click(screen.getByRole('button', { name: /Bắt đầu ghi ký hiệu/i }));
-      expect(recorderInstance?.state).toBe('recording');
-      // Đang ghi thì khóa nút chuyển nguồn để tránh xung đột
-      expect(screen.getByRole('tab', { name: /Tải tệp MP4 \/ WebM/i })).toBeDisabled();
-
-      await user.click(screen.getByRole('button', { name: /Kết thúc ghi/i }));
-
-      await waitFor(() => {
-        expect(screen.getByText(/Clip vừa ghi: webcam-sign\.webm/i)).toBeInTheDocument();
-      });
-
-      // Rời trang phải dừng toàn bộ track và thu hồi Blob URL
-      unmount();
-      expect(stopTrackSpy).toHaveBeenCalled();
-      expect(revokeObjectUrlSpy).toHaveBeenCalled();
-    } finally {
-      Object.defineProperty(navigator, 'mediaDevices', {
-        value: originalMediaDevices,
-        configurable: true,
-      });
-      globalThis.MediaRecorder = originalMediaRecorder;
-    }
-  });
-
-  it('TC02: xử lý rõ ràng khi người dùng từ chối quyền camera', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(makeJsonResponse(200, STATUS_MOCK_READY));
-
-    const deniedError = new DOMException('Permission denied', 'NotAllowedError');
-    const originalMediaDevices = navigator.mediaDevices;
-    const originalMediaRecorder = globalThis.MediaRecorder;
-
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: vi.fn().mockRejectedValue(deniedError) },
-      configurable: true,
+    // Bấm lại A -> lỗi 503 -> hiển thị lỗi & nút Thử lại
+    fireEvent.click(screen.getByRole('button', { name: 'Xem mẫu hướng dẫn chữ A' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Không tải được mẫu hướng dẫn chữ A/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Thử lại/i })).toBeInTheDocument();
     });
-    globalThis.MediaRecorder = class {
-      static isTypeSupported() {
-        return true;
-      }
-    };
-
-    try {
-      const user = userEvent.setup();
-      renderRecognitionPage();
-
-      await user.click(screen.getByRole('tab', { name: /Webcam trực tiếp/i }));
-      await user.click(screen.getByRole('button', { name: /Bật camera/i }));
-
-      await waitFor(() => {
-        expect(screen.getByText(/Quyền truy cập camera đã bị từ chối/i)).toBeInTheDocument();
-      });
-    } finally {
-      Object.defineProperty(navigator, 'mediaDevices', {
-        value: originalMediaDevices,
-        configurable: true,
-      });
-      globalThis.MediaRecorder = originalMediaRecorder;
-    }
-  });
-
-  it('Fix 01 (TC01–TC03): đồng nhất trạng thái lật gương Off/On khi chuyển nguồn, ghi/dừng, vẽ Skeleton bất đối xứng và giữ nguyên Blob mirrored=false', async () => {
-    const uploadCalls = [];
-    const recordedBytes = new Uint8Array([26, 69, 223, 163, 1, 2, 3, 4]);
-    const asymmetricArtifact = {
-      ...SAMPLE_ARTIFACT_OK,
-      video: {
-        ...SAMPLE_VISION_OK.video,
-        width: 400,
-        height: 200,
-      },
-      skeleton: [
-        {
-          timestamp_ms: 0,
-          // Điểm bất đối xứng mạnh về bên trái (x=60/400) để kiểm chứng lật ngang sang x=340/400
-          points_px: [[60, 100], null, null],
-          edges: [],
-        },
-      ],
-    };
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (url.endsWith('/api/recognition/status')) {
-        return makeJsonResponse(200, STATUS_MOCK_READY);
-      }
-      if (url.includes('/api/vision/clips?')) {
-        uploadCalls.push({ url, body: init.body });
-        return makeJsonResponse(201, {
-          ...SAMPLE_VISION_OK,
-          video: asymmetricArtifact.video,
-        });
-      }
-      if (url.endsWith(`/api/vision/clips/${SAMPLE_CLIP_ID}/landmarks`)) {
-        return makeJsonResponse(200, asymmetricArtifact);
-      }
-      if (url.endsWith('/api/recognition')) {
-        return makeJsonResponse(200, SAMPLE_RECOGNITION_OK);
-      }
-      throw new Error(`Unexpected URL: ${url}`);
-    });
-
-    const arcCalls = [];
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
-      setTransform: vi.fn(),
-      clearRect: vi.fn(),
-      save: vi.fn(),
-      restore: vi.fn(),
-      beginPath: vi.fn(),
-      moveTo: vi.fn(),
-      lineTo: vi.fn(),
-      stroke: vi.fn(),
-      arc: vi.fn((x, y) => {
-        arcCalls.push({ x, y });
-      }),
-      fill: vi.fn(),
-    });
-
-    const stopTrackSpy = vi.fn();
-    const fakeStream = {
-      getTracks: () => [{ stop: stopTrackSpy, onended: null }],
-      getVideoTracks: () => [{ stop: stopTrackSpy, onended: null }],
-    };
-
-    const originalMediaDevices = navigator.mediaDevices;
-    const originalMediaRecorder = globalThis.MediaRecorder;
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: vi.fn().mockResolvedValue(fakeStream) },
-      configurable: true,
-    });
-    globalThis.MediaRecorder = class {
-      static isTypeSupported(mime) {
-        return mime === 'video/webm';
-      }
-      constructor(stream, options = {}) {
-        this.stream = stream;
-        this.mimeType = options.mimeType || 'video/webm';
-        this.state = 'inactive';
-      }
-      start() {
-        this.state = 'recording';
-      }
-      stop() {
-        if (this.state === 'inactive') return;
-        this.state = 'inactive';
-        this.ondataavailable?.({ data: new Blob([recordedBytes], { type: 'video/webm' }) });
-        this.onstop?.();
-      }
-    };
-
-    try {
-      const user = userEvent.setup();
-      renderRecognitionPage();
-
-      await waitFor(() => {
-        expect(screen.getByRole('radio', { name: /Chế độ giả lập/i })).toBeEnabled();
-      });
-
-      // 1. Ở tab Upload: bật lật gương lên On rồi chuyển sang tab Webcam -> phải tự đặt lại mặc định Off
-      const fileInput = document.getElementById('recognition-video-input');
-      await user.upload(
-        fileInput,
-        new File([new Uint8Array([1, 2, 3, 4])], 'sample.mp4', { type: 'video/mp4' })
-      );
-      await user.click(screen.getByRole('button', { name: /Lật gương khung xem: Tắt/i }));
-      expect(screen.getByLabelText(/Khung xem trước video ký hiệu/i)).toHaveClass('is-mirrored');
-
-      await user.click(screen.getByRole('tab', { name: /Webcam trực tiếp/i }));
-      await user.click(screen.getByRole('button', { name: /Bật camera/i }));
-
-      const liveVideo = await screen.findByLabelText(/Khung xem trước webcam trực tiếp/i);
-      const webcamMirrorOffBtn = screen.getByRole('button', { name: /Lật gương xem trước: Tắt/i });
-      expect(liveVideo).not.toHaveClass('is-mirrored');
-      expect(liveVideo).toHaveAttribute('data-mirrored', 'false');
-      expect(webcamMirrorOffBtn).toHaveAttribute('aria-pressed', 'false');
-      expect(webcamMirrorOffBtn).toHaveClass('neo-btn--secondary');
-
-      // 2. Bật mirror On ở webcam -> nút nổi bật cyan, video có is-mirrored, giữ nhất quán qua ghi/dừng
-      await user.click(webcamMirrorOffBtn);
-      const webcamMirrorOnBtn = screen.getByRole('button', { name: /Lật gương xem trước: Bật/i });
-      expect(webcamMirrorOnBtn).toHaveAttribute('aria-pressed', 'true');
-      expect(webcamMirrorOnBtn).toHaveClass('neo-btn--cyan');
-      expect(liveVideo).toHaveClass('is-mirrored');
-      expect(liveVideo).toHaveAttribute('data-mirrored', 'true');
-
-      await user.click(screen.getByRole('button', { name: /Bắt đầu ghi ký hiệu/i }));
-      // Trong khi ghi vẫn hiển thị đúng trạng thái Bật
-      expect(screen.getByRole('button', { name: /Lật gương xem trước: Bật/i })).toHaveAttribute(
-        'aria-pressed',
-        'true'
-      );
-
-      await user.click(screen.getByRole('button', { name: /Kết thúc ghi/i }));
-      const playbackVideo = await screen.findByLabelText(/Khung xem trước video ký hiệu/i);
-      const playerMirrorOnBtn = screen.getByRole('button', { name: /Lật gương khung xem: Bật/i });
-      expect(playbackVideo).toHaveClass('is-mirrored');
-      expect(playbackVideo).toHaveAttribute('data-mirrored', 'true');
-      expect(playerMirrorOnBtn).toHaveAttribute('aria-pressed', 'true');
-      expect(playerMirrorOnBtn).toHaveClass('neo-btn--cyan');
-
-      // 3. Gửi phân tích khi mirror đang Bật -> Blob gốc không đổi và query vẫn mirrored=false
-      const stageEl = playbackVideo.parentElement;
-      Object.defineProperty(stageEl, 'clientWidth', { value: 400, configurable: true });
-      Object.defineProperty(stageEl, 'clientHeight', { value: 200, configurable: true });
-
-      arcCalls.length = 0;
-      await user.click(screen.getByRole('button', { name: /Phân tích ký hiệu/i }));
-      await waitFor(() => {
-        expect(screen.getByTestId('recognition-label')).toHaveTextContent('mock_09');
-      });
-
-      expect(uploadCalls).toHaveLength(1);
-      expect(uploadCalls[0].url).toContain('mirrored=false');
-      expect(uploadCalls[0].body).toBeInstanceOf(Blob);
-      expect(uploadCalls[0].body.size).toBe(recordedBytes.length);
-
-      // Khi mirror=true, điểm [60, 100] trên khung 400x200 phải chiếu sang x = 340
-      const mirroredDraw = arcCalls[arcCalls.length - 1];
-      expect(mirroredDraw.x).toBeCloseTo(340, 1);
-      expect(mirroredDraw.y).toBeCloseTo(100, 1);
-
-      // 4. Tắt mirror từ nút trên player -> đồng bộ tắt cả live preview, playback và tọa độ Skeleton về x = 60
-      arcCalls.length = 0;
-      await user.click(playerMirrorOnBtn);
-
-      expect(liveVideo).not.toHaveClass('is-mirrored');
-      expect(liveVideo).toHaveAttribute('data-mirrored', 'false');
-      expect(playbackVideo).not.toHaveClass('is-mirrored');
-      expect(playbackVideo).toHaveAttribute('data-mirrored', 'false');
-      expect(screen.getByTestId('skeleton-canvas')).toHaveAttribute('data-mirrored', 'false');
-      expect(screen.getByRole('button', { name: /Lật gương xem trước: Tắt/i })).toHaveAttribute(
-        'aria-pressed',
-        'false'
-      );
-      expect(screen.getByRole('button', { name: /Lật gương khung xem: Tắt/i })).toHaveAttribute(
-        'aria-pressed',
-        'false'
-      );
-
-      const unmirroredDraw = arcCalls[arcCalls.length - 1];
-      expect(unmirroredDraw.x).toBeCloseTo(60, 1);
-      expect(unmirroredDraw.y).toBeCloseTo(100, 1);
-    } finally {
-      Object.defineProperty(navigator, 'mediaDevices', {
-        value: originalMediaDevices,
-        configurable: true,
-      });
-      globalThis.MediaRecorder = originalMediaRecorder;
-    }
   });
 });

@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .alphabet.service import AlphabetService
+from .api.alphabet import create_alphabet_router
 from .api.analysis import create_analysis_router
 from .api.dictionary import create_dictionary_router
 from .api.health import router as health_router
@@ -18,6 +20,7 @@ from .database.sqlite import Database
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_environment()
     database = Database(settings.storage_root)
+    alphabet_service = AlphabetService(settings.storage_root, settings.alphabet)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -26,9 +29,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except (sqlite3.Error, StorageError, OSError):
             raise RuntimeError("Unable to initialize local SQLite storage.") from None
         app.state.database = database
-        yield
+        app.state.alphabet_service = alphabet_service
+        try:
+            yield
+        finally:
+            alphabet_service.close()
 
     app = FastAPI(title="TwinklingMotion", lifespan=lifespan)
+    app.state.alphabet_service = alphabet_service
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -41,6 +49,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(create_vision_router(settings.storage_root, settings.vision))
     app.include_router(create_recognition_router(settings.storage_root, settings.recognition))
     app.include_router(create_analysis_router(database, settings.storage_root, settings.analysis))
+    app.include_router(
+        create_alphabet_router(settings.storage_root, settings.alphabet, service=alphabet_service)
+    )
     return app
 
 

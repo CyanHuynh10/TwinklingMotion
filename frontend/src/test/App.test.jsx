@@ -31,7 +31,7 @@ describe('TwinklingMotion Frontend Foundation (Phase 03)', () => {
     expect(screen.queryByRole('button', { name: /menu điều hướng/i })).not.toBeInTheDocument();
 
     const routes = [
-      { navName: /Nhận diện/i, heading: 'Nhận diện ngôn ngữ ký hiệu' },
+      { navName: /Nhận diện/i, heading: 'Nhận diện bảng chữ cái' },
       { navName: /Luyện tập/i, heading: 'Luyện tập theo video mẫu' },
       { navName: /Từ điển/i, heading: 'Từ điển ngôn ngữ ký hiệu' },
       { navName: /Lịch sử/i, heading: 'Lịch sử nhận diện và luyện tập' },

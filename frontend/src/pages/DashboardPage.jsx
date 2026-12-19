@@ -18,8 +18,8 @@ const MODULE_LINKS = [
     icon: Camera,
     accent: 'yellow',
     description:
-      'Khu vực tiếp nhận webcam hoặc video tải lên để nhận diện từng ký hiệu đơn lẻ và hiển thị Skeleton.',
-    phaseLabel: 'Khung sẵn sàng · Phase 05',
+      'Nhận diện bảng chữ cái VSL tĩnh trực tiếp qua webcam với khung Skeleton bàn tay và mẫu hướng dẫn 23 chữ cái.',
+    phaseLabel: 'Camera trực tiếp · Phase 08',
   },
   {
     path: '/practice',
@@ -70,9 +70,8 @@ export function DashboardPage() {
           TwinklingMotion
         </h2>
         <p className="page-hero-desc">
-          Nền tảng giao diện hỗ trợ nhận diện tự do, luyện tập theo mẫu và phân tích mức tương đồng
-          động tác ngôn ngữ ký hiệu tiếng Việt. Các chức năng xử lý ảnh, nhận diện, từ điển và luyện
-          tập sẽ được tích hợp lần lượt ở các Phase tiếp theo.
+          Ứng dụng web local hỗ trợ nhận diện bảng chữ cái trực tiếp qua webcam, từ điển từ vựng,
+          luyện tập theo mẫu và phân tích mức tương đồng động tác ngôn ngữ ký hiệu tiếng Việt.
         </p>
       </section>
 

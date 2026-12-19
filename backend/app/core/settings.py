@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from ..alphabet.config import AlphabetConfig
 from ..analysis.config import AnalysisConfig
 from ..recognition.config import RecognitionConfig
 from ..vision.config import VisionConfig
@@ -19,6 +20,7 @@ class Settings:
     vision: VisionConfig = field(default_factory=VisionConfig)
     recognition: RecognitionConfig = field(default_factory=RecognitionConfig)
     analysis: AnalysisConfig = field(default_factory=AnalysisConfig)
+    alphabet: AlphabetConfig = field(default_factory=AlphabetConfig)
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -26,8 +28,9 @@ class Settings:
         vision = VisionConfig.from_environment()
         recognition = RecognitionConfig.from_environment()
         analysis = AnalysisConfig.from_environment()
+        alphabet = AlphabetConfig.from_environment()
         if configured_origins is None:
-            return cls(vision=vision, recognition=recognition, analysis=analysis)
+            return cls(vision=vision, recognition=recognition, analysis=analysis, alphabet=alphabet)
 
         origins = tuple(origin.strip() for origin in configured_origins.split(","))
         try:
@@ -48,4 +51,10 @@ class Settings:
             raise ValueError(
                 f"{ORIGINS_VARIABLE} requires comma-separated local HTTP origins."
             ) from None
-        return cls(cors_origins=origins, vision=vision, recognition=recognition, analysis=analysis)
+        return cls(
+            cors_origins=origins,
+            vision=vision,
+            recognition=recognition,
+            analysis=analysis,
+            alphabet=alphabet,
+        )
