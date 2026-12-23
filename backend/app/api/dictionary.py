@@ -49,7 +49,7 @@ def _iter_file_range(path: Path, start: int, length: int) -> Iterator[bytes]:
             yield chunk
 
 
-def _to_sample_detail(sample: ReferenceSampleView) -> ReferenceSampleDetail:
+def serialize_reference_sample(sample: ReferenceSampleView) -> ReferenceSampleDetail:
     video_url = f"/api/dictionary/references/{sample.id}/video" if sample.video.available else None
     landmarks_url = (
         f"/api/dictionary/references/{sample.id}/landmarks" if sample.landmarks.available else None
@@ -86,6 +86,9 @@ def _to_sample_detail(sample: ReferenceSampleView) -> ReferenceSampleDetail:
             reason=sample.landmarks.reason,
         ),
     )
+
+
+_to_sample_detail = serialize_reference_sample
 
 
 def create_dictionary_router(

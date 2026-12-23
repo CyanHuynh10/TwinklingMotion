@@ -23,11 +23,18 @@ export function VideoSkeletonPlayer({
   emptyOverlayText = 'Chưa có dữ liệu Skeleton từ backend.',
   mirrorNoteText = 'Lật gương chỉ áp dụng đồng bộ cho khung xem & Skeleton, không thay đổi pixel tệp gửi lên.',
   videoAriaLabel = 'Khung xem trước video ký hiệu',
+  externalTimeMs = null,
+  seekSeq = 0,
+  highlightMap = null,
+  skeletonOnly = false,
+  showHighlightLegend = false,
+  stageBadgeText = null,
 }) {
   const stageRef = useRef(null);
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const rafIdRef = useRef(null);
+  const pendingSeekSecRef = useRef(null);
 
   const [showOverlay, setShowOverlay] = useState(true);
   const [frameStatus, setFrameStatus] = useState({
@@ -37,110 +44,189 @@ export function VideoSkeletonPlayer({
     validPointsCount: 0,
     totalPointsCount: 0,
     drawnEdgesCount: 0,
+    highlightedPointsCount: 0,
   });
 
   const skeletonFrames = Array.isArray(artifact?.skeleton) ? artifact.skeleton : null;
   const pointOrder = Array.isArray(artifact?.point_order) ? artifact.point_order : null;
   const videoMeta = artifact?.video || clipSummary?.video || null;
+  const isSkeletonOnlyMode = Boolean(skeletonOnly || !videoUrl);
 
-  const renderOverlay = useCallback(() => {
-    const canvas = canvasRef.current;
-    const stage = stageRef.current;
+  const renderOverlay = useCallback(
+    (overrideTimeSeconds = null) => {
+      const canvas = canvasRef.current;
+      const stage = stageRef.current;
+      const video = videoRef.current;
+
+      if (!canvas || !stage) {
+        return;
+      }
+
+      // Dùng kích thước vùng nội dung bên trong viền (clientWidth/clientHeight) để khớp 1:1 với <video> và <canvas>
+      const rect = stage.getBoundingClientRect();
+      const cssWidth = Math.max(0, stage.clientWidth || rect.width);
+      const cssHeight = Math.max(0, stage.clientHeight || rect.height);
+      const dpr = Math.max(1, globalThis.devicePixelRatio || 1);
+
+      const targetWidth = Math.round(cssWidth * dpr);
+      const targetHeight = Math.round(cssHeight * dpr);
+      if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+      }
+
+      const ctx = canvas.getContext ? canvas.getContext('2d') : null;
+      if (ctx) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      if (!skeletonFrames || skeletonFrames.length === 0) {
+        if (ctx) {
+          ctx.clearRect(0, 0, cssWidth, cssHeight);
+        }
+        setFrameStatus((prev) =>
+          prev.totalFrames === 0 && prev.index === -1
+            ? prev
+            : {
+                index: -1,
+                totalFrames: 0,
+                timestampMs: null,
+                validPointsCount: 0,
+                totalPointsCount: 0,
+                drawnEdgesCount: 0,
+                highlightedPointsCount: 0,
+              }
+        );
+        return;
+      }
+
+      let currentTime = 0;
+      if (typeof overrideTimeSeconds === 'number' && Number.isFinite(overrideTimeSeconds)) {
+        currentTime = Math.max(0, overrideTimeSeconds);
+      } else if (
+        !isSkeletonOnlyMode &&
+        video &&
+        !video.paused &&
+        !video.ended &&
+        Number.isFinite(video.currentTime)
+      ) {
+        currentTime = video.currentTime;
+      } else if (typeof externalTimeMs === 'number' && Number.isFinite(externalTimeMs) && externalTimeMs >= 0) {
+        currentTime = externalTimeMs / 1000;
+      } else if (video && Number.isFinite(video.currentTime)) {
+        currentTime = video.currentTime;
+      }
+
+      const { frame, index } = findSkeletonFrameByTime(skeletonFrames, currentTime);
+
+      const sourceWidth =
+        (videoMeta && Number.isFinite(videoMeta.width) && videoMeta.width > 0
+          ? videoMeta.width
+          : video?.videoWidth) || 0;
+      const sourceHeight =
+        (videoMeta && Number.isFinite(videoMeta.height) && videoMeta.height > 0
+          ? videoMeta.height
+          : video?.videoHeight) || 0;
+
+      const summary = summarizeSkeletonFrame(frame);
+      const drawStats = ctx
+        ? drawSkeletonFrame(ctx, frame, {
+            containerWidth: cssWidth,
+            containerHeight: cssHeight,
+            videoWidth: sourceWidth,
+            videoHeight: sourceHeight,
+            mirrorHorizontal: mirrorPreview,
+            pointOrder,
+            visible: showOverlay,
+            highlightMap,
+          })
+        : {
+            validPointsCount: summary.validPointsCount,
+            drawnEdgesCount: 0,
+            totalPointsCount: summary.totalPointsCount,
+            highlightedPointsCount: 0,
+          };
+
+      setFrameStatus((prev) => {
+        const nextValid = summary.validPointsCount;
+        const nextEdges = showOverlay ? drawStats.drawnEdgesCount : 0;
+        const nextHighlighted = showOverlay ? drawStats.highlightedPointsCount || 0 : 0;
+        if (
+          prev.index === index &&
+          prev.totalFrames === skeletonFrames.length &&
+          prev.timestampMs === summary.timestampMs &&
+          prev.validPointsCount === nextValid &&
+          prev.totalPointsCount === summary.totalPointsCount &&
+          prev.drawnEdgesCount === nextEdges &&
+          prev.highlightedPointsCount === nextHighlighted
+        ) {
+          return prev;
+        }
+        return {
+          index,
+          totalFrames: skeletonFrames.length,
+          timestampMs: summary.timestampMs,
+          validPointsCount: nextValid,
+          totalPointsCount: summary.totalPointsCount,
+          drawnEdgesCount: nextEdges,
+          highlightedPointsCount: nextHighlighted,
+        };
+      });
+    },
+    [
+      externalTimeMs,
+      highlightMap,
+      isSkeletonOnlyMode,
+      mirrorPreview,
+      pointOrder,
+      showOverlay,
+      skeletonFrames,
+      videoMeta,
+    ]
+  );
+
+  // Đồng bộ tua video theo externalTimeMs (timestamp_ms thực từ đường đi DTW)
+  useEffect(() => {
+    if (typeof externalTimeMs !== 'number' || !Number.isFinite(externalTimeMs) || externalTimeMs < 0) {
+      pendingSeekSecRef.current = null;
+      return;
+    }
+
+    const targetSec = externalTimeMs / 1000;
     const video = videoRef.current;
 
-    if (!canvas || !stage) {
-      return;
-    }
-
-    // Dùng kích thước vùng nội dung bên trong viền (clientWidth/clientHeight) để khớp 1:1 với <video> và <canvas>
-    const rect = stage.getBoundingClientRect();
-    const cssWidth = Math.max(0, stage.clientWidth || rect.width);
-    const cssHeight = Math.max(0, stage.clientHeight || rect.height);
-    const dpr = Math.max(1, globalThis.devicePixelRatio || 1);
-
-    const targetWidth = Math.round(cssWidth * dpr);
-    const targetHeight = Math.round(cssHeight * dpr);
-    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
-      canvas.width = targetWidth;
-      canvas.height = targetHeight;
-    }
-
-    const ctx = canvas.getContext ? canvas.getContext('2d') : null;
-    if (ctx) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-
-    if (!skeletonFrames || skeletonFrames.length === 0) {
-      if (ctx) {
-        ctx.clearRect(0, 0, cssWidth, cssHeight);
+    if (video && !isSkeletonOnlyMode) {
+      try {
+        if (!video.paused && typeof video.pause === 'function') {
+          video.pause();
+        }
+      } catch {
+        // Bỏ qua trong jsdom
       }
-      setFrameStatus((prev) =>
-        prev.totalFrames === 0 && prev.index === -1
-          ? prev
-          : {
-              index: -1,
-              totalFrames: 0,
-              timestampMs: null,
-              validPointsCount: 0,
-              totalPointsCount: 0,
-              drawnEdgesCount: 0,
-            }
-      );
-      return;
+
+      if (typeof video.readyState === 'number' && video.readyState >= 1) {
+        try {
+          const clamped =
+            Number.isFinite(video.duration) && video.duration > 0
+              ? Math.min(targetSec, video.duration)
+              : targetSec;
+          video.currentTime = clamped;
+          pendingSeekSecRef.current = null;
+        } catch {
+          pendingSeekSecRef.current = targetSec;
+        }
+      } else {
+        pendingSeekSecRef.current = targetSec;
+        try {
+          video.currentTime = targetSec;
+        } catch {
+          // Sẽ áp dụng lại ngay khi loadedmetadata phát ra
+        }
+      }
     }
 
-    const currentTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
-    const { frame, index } = findSkeletonFrameByTime(skeletonFrames, currentTime);
-
-    const sourceWidth =
-      (videoMeta && Number.isFinite(videoMeta.width) && videoMeta.width > 0
-        ? videoMeta.width
-        : video?.videoWidth) || 0;
-    const sourceHeight =
-      (videoMeta && Number.isFinite(videoMeta.height) && videoMeta.height > 0
-        ? videoMeta.height
-        : video?.videoHeight) || 0;
-
-    const summary = summarizeSkeletonFrame(frame);
-    const drawStats = ctx
-      ? drawSkeletonFrame(ctx, frame, {
-          containerWidth: cssWidth,
-          containerHeight: cssHeight,
-          videoWidth: sourceWidth,
-          videoHeight: sourceHeight,
-          mirrorHorizontal: mirrorPreview,
-          pointOrder,
-          visible: showOverlay,
-        })
-      : {
-          validPointsCount: summary.validPointsCount,
-          drawnEdgesCount: 0,
-          totalPointsCount: summary.totalPointsCount,
-        };
-
-    setFrameStatus((prev) => {
-      const nextValid = summary.validPointsCount;
-      const nextEdges = showOverlay ? drawStats.drawnEdgesCount : 0;
-      if (
-        prev.index === index &&
-        prev.totalFrames === skeletonFrames.length &&
-        prev.timestampMs === summary.timestampMs &&
-        prev.validPointsCount === nextValid &&
-        prev.totalPointsCount === summary.totalPointsCount &&
-        prev.drawnEdgesCount === nextEdges
-      ) {
-        return prev;
-      }
-      return {
-        index,
-        totalFrames: skeletonFrames.length,
-        timestampMs: summary.timestampMs,
-        validPointsCount: nextValid,
-        totalPointsCount: summary.totalPointsCount,
-        drawnEdgesCount: nextEdges,
-      };
-    });
-  }, [mirrorPreview, pointOrder, showOverlay, skeletonFrames, videoMeta]);
+    renderOverlay(targetSec);
+  }, [externalTimeMs, seekSeq, isSkeletonOnlyMode, renderOverlay]);
 
   // Đồng bộ theo sự kiện video + requestAnimationFrame khi đang phát
   useEffect(() => {
@@ -231,6 +317,18 @@ export function VideoSkeletonPlayer({
 
   const handleLoadedMetadata = (event) => {
     const video = event.currentTarget;
+    if (pendingSeekSecRef.current !== null && Number.isFinite(pendingSeekSecRef.current)) {
+      try {
+        const clamped =
+          Number.isFinite(video.duration) && video.duration > 0
+            ? Math.min(pendingSeekSecRef.current, video.duration)
+            : pendingSeekSecRef.current;
+        video.currentTime = clamped;
+      } catch {
+        // Bỏ qua lỗi seek sớm
+      }
+      pendingSeekSecRef.current = null;
+    }
     if (typeof onMetadataLoaded === 'function') {
       onMetadataLoaded({
         duration: Number.isFinite(video.duration) ? video.duration : null,
@@ -252,27 +350,38 @@ export function VideoSkeletonPlayer({
 
   return (
     <div className="media-player-wrap">
-      <div className="media-stage" ref={stageRef}>
-        <video
-          ref={videoRef}
-          className={`media-video ${mirrorPreview ? 'is-mirrored' : ''}`.trim()}
-          data-mirrored={mirrorPreview ? 'true' : 'false'}
-          src={videoUrl}
-          controls
-          playsInline
-          preload="metadata"
-          onLoadedMetadata={handleLoadedMetadata}
-          onError={handleVideoError}
-          aria-label={videoAriaLabel}
-        />
+      <div
+        className={`media-stage ${isSkeletonOnlyMode ? 'media-stage--skeleton-only' : ''}`.trim()}
+        ref={stageRef}
+      >
+        {!isSkeletonOnlyMode && videoUrl && (
+          <video
+            ref={videoRef}
+            className={`media-video ${mirrorPreview ? 'is-mirrored' : ''}`.trim()}
+            data-mirrored={mirrorPreview ? 'true' : 'false'}
+            src={videoUrl}
+            controls
+            playsInline
+            preload="metadata"
+            onLoadedMetadata={handleLoadedMetadata}
+            onError={handleVideoError}
+            aria-label={videoAriaLabel}
+          />
+        )}
         <canvas
           ref={canvasRef}
           className="skeleton-canvas"
           data-testid="skeleton-canvas"
           data-overlay-visible={showOverlay ? 'true' : 'false'}
           data-mirrored={mirrorPreview ? 'true' : 'false'}
+          data-skeleton-only={isSkeletonOnlyMode ? 'true' : 'false'}
           aria-hidden="true"
         />
+        {(stageBadgeText || isSkeletonOnlyMode) && (
+          <span className="media-stage-badge" data-testid="media-stage-badge">
+            {stageBadgeText || 'Chỉ Skeleton (không có video)'}
+          </span>
+        )}
       </div>
 
       <div className="media-toolbar">
@@ -341,6 +450,18 @@ export function VideoSkeletonPlayer({
             <span className="legend-dot legend-dot--right" aria-hidden="true" />
             Tay phải
           </span>
+          {showHighlightLegend && (
+            <>
+              <span className="legend-chip">
+                <span className="legend-dot legend-dot--sev-high" aria-hidden="true" />
+                Sai lệch cao
+              </span>
+              <span className="legend-chip">
+                <span className="legend-dot legend-dot--sev-moderate" aria-hidden="true" />
+                Sai lệch trung bình
+              </span>
+            </>
+          )}
           {mirrorPreview && <span className="legend-note">{mirrorNoteText}</span>}
         </div>
       )}

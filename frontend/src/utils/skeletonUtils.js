@@ -169,8 +169,45 @@ export function summarizeSkeletonFrame(frame) {
   };
 }
 
+function getHighlightSeverityColor(severity) {
+  if (severity === 'high') {
+    return '#ff6b6b';
+  }
+  if (severity === 'moderate') {
+    return '#ffa94d';
+  }
+  if (severity === 'low') {
+    return '#ffe066';
+  }
+  return null;
+}
+
+function getHighlightEntry(highlightMap, pointIndex) {
+  if (!highlightMap) {
+    return null;
+  }
+  if (highlightMap instanceof Map) {
+    return highlightMap.get(pointIndex) || null;
+  }
+  if (typeof highlightMap === 'object') {
+    return highlightMap[pointIndex] || null;
+  }
+  return null;
+}
+
+function getStrongerSeverity(sevA, sevB) {
+  const rank = { high: 3, moderate: 2, low: 1 };
+  const rA = rank[sevA] || 0;
+  const rB = rank[sevB] || 0;
+  if (rA === 0 && rB === 0) {
+    return null;
+  }
+  return rA >= rB ? sevA : sevB;
+}
+
 /**
  * Vẽ 1 khung Skeleton thật lên canvas 2D theo đúng kích thước video, vùng letterbox và trạng thái lật ngang.
+ * Hỗ trợ tùy chọn highlightMap (pointIndex -> { severity, isPeakPoint }) để đánh dấu vùng/điểm sai lệch.
  */
 export function drawSkeletonFrame(
   ctx,
@@ -183,10 +220,11 @@ export function drawSkeletonFrame(
     mirrorHorizontal = false,
     pointOrder = null,
     visible = true,
+    highlightMap = null,
   }
 ) {
   if (!ctx) {
-    return { validPointsCount: 0, drawnEdgesCount: 0, totalPointsCount: 0 };
+    return { validPointsCount: 0, drawnEdgesCount: 0, totalPointsCount: 0, highlightedPointsCount: 0 };
   }
 
   ctx.clearRect(0, 0, containerWidth, containerHeight);
@@ -196,6 +234,7 @@ export function drawSkeletonFrame(
       validPointsCount: 0,
       drawnEdgesCount: 0,
       totalPointsCount: Array.isArray(frame?.points_px) ? frame.points_px.length : 0,
+      highlightedPointsCount: 0,
     };
   }
 
@@ -210,6 +249,7 @@ export function drawSkeletonFrame(
       validPointsCount: 0,
       drawnEdgesCount: 0,
       totalPointsCount: frame.points_px.length,
+      highlightedPointsCount: 0,
     };
   }
 
@@ -223,6 +263,7 @@ export function drawSkeletonFrame(
       validPointsCount: 0,
       drawnEdgesCount: 0,
       totalPointsCount: frame.points_px.length,
+      highlightedPointsCount: 0,
     };
   }
 
@@ -257,19 +298,27 @@ export function drawSkeletonFrame(
       continue;
     }
 
+    const hlA = getHighlightEntry(highlightMap, idxA);
+    const hlB = getHighlightEntry(highlightMap, idxB);
+    const edgeSeverity = getStrongerSeverity(hlA?.severity, hlB?.severity);
+    const edgeHighlightColor =
+      edgeSeverity === 'high' || edgeSeverity === 'moderate'
+        ? getHighlightSeverityColor(edgeSeverity)
+        : null;
+
     // Viền mực đen tăng tương phản trên mọi nền video
     ctx.beginPath();
     ctx.moveTo(pA.x, pA.y);
     ctx.lineTo(pB.x, pB.y);
     ctx.strokeStyle = '#141414';
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = edgeHighlightColor ? 6.0 : 4.5;
     ctx.stroke();
 
     ctx.beginPath();
     ctx.moveTo(pA.x, pA.y);
     ctx.lineTo(pB.x, pB.y);
-    ctx.strokeStyle = getEdgeStrokeColor(idxA, idxB, pointOrder);
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = edgeHighlightColor || getEdgeStrokeColor(idxA, idxB, pointOrder);
+    ctx.lineWidth = edgeHighlightColor ? 3.4 : 2.4;
     ctx.stroke();
 
     drawnEdgesCount += 1;
@@ -277,14 +326,30 @@ export function drawSkeletonFrame(
 
   // Vẽ các khớp điểm hợp lệ (bỏ qua toàn bộ điểm null/NaN)
   const radius = Math.max(3, Math.min(5.2, contentRect.drawWidth / 120));
+  let highlightedPointsCount = 0;
   for (let i = 0; i < projectedPoints.length; i += 1) {
     const pt = projectedPoints[i];
     if (!pt) {
       continue;
     }
+    const hl = getHighlightEntry(highlightMap, i);
+    const hlColor = hl ? getHighlightSeverityColor(hl.severity) : null;
+
+    if (hl && hlColor) {
+      highlightedPointsCount += 1;
+      const haloRadius = hl.isPeakPoint ? radius + 5.5 : radius + 3.2;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, haloRadius, 0, Math.PI * 2);
+      ctx.fillStyle = hl.severity === 'high' ? 'rgba(255, 107, 107, 0.35)' : 'rgba(255, 169, 77, 0.32)';
+      ctx.fill();
+      ctx.lineWidth = hl.isPeakPoint ? 2.4 : 1.6;
+      ctx.strokeStyle = hlColor;
+      ctx.stroke();
+    }
+
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = getPointFillColor(i, pointOrder);
+    ctx.arc(pt.x, pt.y, hl?.isPeakPoint ? radius + 1.5 : radius, 0, Math.PI * 2);
+    ctx.fillStyle = hlColor || getPointFillColor(i, pointOrder);
     ctx.fill();
     ctx.lineWidth = 1.8;
     ctx.strokeStyle = '#141414';
@@ -297,6 +362,7 @@ export function drawSkeletonFrame(
     validPointsCount,
     drawnEdgesCount,
     totalPointsCount: frame.points_px.length,
+    highlightedPointsCount,
   };
 }
 

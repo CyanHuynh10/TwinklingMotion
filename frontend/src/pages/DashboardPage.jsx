@@ -27,8 +27,8 @@ const MODULE_LINKS = [
     icon: Dumbbell,
     accent: 'cyan',
     description:
-      'Khu vực luyện tập theo video mẫu và đối chiếu 4 tiêu chí chuyển động: vị trí, hình dạng bàn tay, hướng và biên độ.',
-    phaseLabel: 'Khung sẵn sàng · Phase 08',
+      'Chọn từ vựng và mẫu tham chiếu, quay clip webcam hoặc tải video để nhận diện độc lập và đối chiếu 4 tiêu chí DTW cùng Skeleton.',
+    phaseLabel: 'Luyện tập & DTW · Phase 09',
   },
   {
     path: '/dictionary',
@@ -46,7 +46,7 @@ const MODULE_LINKS = [
     accent: 'default',
     description:
       'Theo dõi các lượt nhận diện và luyện tập đã lưu cục bộ trong SQLite của hồ sơ mặc định.',
-    phaseLabel: 'Khung sẵn sàng · Phase 09',
+    phaseLabel: 'Khung sẵn sàng · Phase 10',
   },
   {
     path: '/settings',
@@ -55,7 +55,7 @@ const MODULE_LINKS = [
     accent: 'default',
     description:
       'Xem thông tin cấu hình kết nối backend local và các mục tùy chỉnh ứng dụng cho các Phase tiếp theo.',
-    phaseLabel: 'Kết nối local · Phase 09',
+    phaseLabel: 'Kết nối local · Phase 10',
   },
 ];
 

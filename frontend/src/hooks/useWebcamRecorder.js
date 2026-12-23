@@ -53,6 +53,7 @@ export function mapCameraErrorToVietnamese(error) {
  */
 export function useWebcamRecorder({
   maxDurationSeconds = CLIP_LIMITS.safeWebcamRecordSeconds,
+  maxBytes = CLIP_LIMITS.maxBytes,
   onClipReady,
 } = {}) {
   const [cameraState, setCameraState] = useState('idle'); // idle | requesting | ready | recording | error
@@ -345,9 +346,12 @@ export function useWebcamRecorder({
         return;
       }
 
-      if (blob.size > CLIP_LIMITS.maxBytes) {
+      const effectiveMaxBytes =
+        Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : CLIP_LIMITS.maxBytes;
+      if (blob.size > effectiveMaxBytes) {
+        const limitMiB = (effectiveMaxBytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '');
         setErrorMessage(
-          'Clip vừa ghi vượt quá giới hạn dung lượng 32 MiB của backend. Vui lòng ghi clip ngắn hơn.'
+          `Clip vừa ghi vượt quá giới hạn dung lượng ${limitMiB} MiB của backend. Vui lòng ghi clip ngắn hơn.`
         );
         return;
       }
@@ -398,7 +402,7 @@ export function useWebcamRecorder({
       setErrorMessage('Không thể bắt đầu ghi clip từ camera. Vui lòng thử lại.');
       return false;
     }
-  }, [clearTimers, maxDurationSeconds, selectedMimeType, stopRecording]);
+  }, [clearTimers, maxBytes, maxDurationSeconds, selectedMimeType, stopRecording]);
 
   // Đảm bảo luôn dọn sạch camera/recorder/timer khi rời trang
   useEffect(() => {

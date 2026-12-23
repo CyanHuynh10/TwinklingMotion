@@ -1,0 +1,524 @@
+/* Kiểu giao diện trang Luyện tập (Phase 09) theo hệ token Neobrutalism tiếng Việt */
+
+.practice-catalog-stack,
+.practice-config-body,
+.practice-selector-section,
+.practice-capture-stack,
+.practice-results-stack,
+.practice-recognition-body,
+.practice-analysis-body,
+.practice-comparison-stack,
+.practice-local-clip-box,
+.practice-mode-section,
+.practice-subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.practice-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Khối siêu dữ liệu phạm vi 15 lớp tách biệt rõ với dữ liệu runtime */
+.practice-scope-box {
+  padding: 14px 16px;
+  background: var(--tm-bg);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.practice-scope-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.practice-scope-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.92rem;
+}
+
+.practice-runtime-counters {
+  margin: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.practice-counter-pill {
+  padding: 8px 12px;
+  background: var(--tm-surface);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 118px;
+}
+
+.practice-counter-pill--warn {
+  background: var(--tm-status-degraded-bg);
+}
+
+.practice-counter-pill dt {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--tm-ink-muted);
+}
+
+.practice-counter-pill dd {
+  margin: 0;
+  font-family: var(--tm-font-mono);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.practice-scope-chips {
+  padding-top: 10px;
+  border-top: 2px dashed var(--tm-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.practice-scope-note {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--tm-ink-muted);
+}
+
+.practice-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.practice-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--tm-surface);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-sm);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.practice-scope-chip-code {
+  font-family: var(--tm-font-mono);
+  font-size: 0.72rem;
+  color: var(--tm-ink-muted);
+}
+
+/* Danh sách từ vựng & mẫu runtime */
+.practice-vocab-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.practice-vocab-btn.is-disabled,
+.practice-ref-btn.is-disabled {
+  background: var(--tm-surface-muted);
+  opacity: 0.76;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.practice-item-reason,
+.practice-ref-reason {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--tm-ink-muted);
+  line-height: 1.35;
+}
+
+/* Giới hạn clip & khung camera */
+.practice-limits-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  background: var(--tm-surface-muted);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-md);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.practice-camera-overlay-note {
+  position: absolute;
+  inset: auto 12px 12px 12px;
+  padding: 8px 12px;
+  background: rgba(250, 247, 240, 0.94);
+  color: var(--tm-ink);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-sm);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.practice-selected-target-summary {
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+/* Kết quả điểm tổng thể & giải thích provisional */
+.practice-overall-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 14px;
+}
+
+.practice-overall-card {
+  padding: 16px 18px;
+  background: var(--tm-accent-yellow);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.practice-overall-value {
+  margin: 0;
+  font-family: var(--tm-font-mono);
+  font-size: 1.85rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.practice-overall-reason {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.practice-overall-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.practice-interpretation-box {
+  padding: 14px 16px;
+  background: var(--tm-bg);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.practice-interpretation-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+}
+
+.practice-interpretation-text,
+.practice-interpretation-meta {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--tm-ink-muted);
+}
+
+/* 4 tiêu chí */
+.practice-criterion-card {
+  padding: 14px;
+  background: var(--tm-surface);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.practice-criterion-card.is-unavailable {
+  background: var(--tm-surface-muted);
+}
+
+.practice-criterion-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.practice-criterion-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.practice-criterion-method {
+  margin: 0;
+  font-family: var(--tm-font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--tm-ink-muted);
+}
+
+.practice-criterion-score {
+  margin: 4px 0;
+  font-family: var(--tm-font-mono);
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+
+.practice-criterion-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: var(--tm-font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--tm-ink-muted);
+}
+
+.practice-criterion-reason {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--tm-ink);
+}
+
+/* Sai lệch theo nhóm & phản hồi */
+.practice-groups-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.practice-group-card {
+  padding: 12px 14px;
+  background: var(--tm-surface);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.practice-group-card.is-focused {
+  background: var(--tm-accent-lavender);
+}
+
+.practice-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.practice-group-meta {
+  margin: 0;
+  font-family: var(--tm-font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--tm-ink-muted);
+}
+
+.practice-landmark-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.practice-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+
+.practice-feedback-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.practice-feedback-item {
+  padding: 12px 14px;
+  background: var(--tm-bg);
+  border: 2px solid var(--tm-ink);
+  border-radius: var(--tm-radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.practice-feedback-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.practice-feedback-group {
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.practice-feedback-msg {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+/* Điều khiển DTW & đối chiếu song song */
+.dtw-controls-panel {
+  padding: 14px 16px;
+  background: var(--tm-bg);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dtw-controls-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dtw-controls-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.94rem;
+}
+
+.dtw-controls-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dtw-slider-row {
+  display: flex;
+  align-items: center;
+}
+
+.dtw-range-input {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--tm-ink);
+  cursor: pointer;
+}
+
+.dtw-telemetry-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dtw-sub-meta {
+  display: inline;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--tm-ink-muted);
+}
+
+.dtw-rep-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dtw-rep-label {
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.practice-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.practice-compare-pane {
+  padding: 14px;
+  background: var(--tm-surface);
+  border: var(--tm-border);
+  border-radius: var(--tm-radius-md);
+  box-shadow: var(--tm-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.practice-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 1080px) {
+  .practice-overall-grid,
+  .practice-compare-grid,
+  .dtw-telemetry-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .practice-vocab-grid,
+  .practice-groups-grid {
+    grid-template-columns: 1fr;
+  }
+}

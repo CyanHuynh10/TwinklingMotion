@@ -10,6 +10,7 @@ from .api.alphabet import create_alphabet_router
 from .api.analysis import create_analysis_router
 from .api.dictionary import create_dictionary_router
 from .api.health import router as health_router
+from .api.practice import create_practice_router
 from .api.recognition import create_recognition_router
 from .api.vision import create_vision_router
 from .core.settings import Settings
@@ -49,6 +50,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(create_vision_router(settings.storage_root, settings.vision))
     app.include_router(create_recognition_router(settings.storage_root, settings.recognition))
     app.include_router(create_analysis_router(database, settings.storage_root, settings.analysis))
+    app.include_router(
+        create_practice_router(
+            database,
+            settings.storage_root,
+            settings.vision,
+            settings.recognition,
+            settings.analysis,
+        )
+    )
     app.include_router(
         create_alphabet_router(settings.storage_root, settings.alphabet, service=alphabet_service)
     )

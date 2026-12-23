@@ -319,6 +319,10 @@ class DictionaryService:
             landmarks_path=row[3],
         )
 
+    def get_reference_record(self, reference_id: int) -> ReferenceSampleRecord:
+        """Tra cứu chỉ-đọc bản ghi mẫu tham chiếu theo ID mà không tự mở rộng phạm vi dữ liệu."""
+        return self._get_reference_record(reference_id)
+
     def get_reference_video(self, reference_id: int) -> ResolvedVideoAsset:
         record = self._get_reference_record(reference_id)
         inspection = inspect_video_reference(self.storage_root, record.video_path)
