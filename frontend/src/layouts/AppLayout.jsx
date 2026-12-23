@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   BookOpen,
@@ -6,6 +6,8 @@ import {
   Dumbbell,
   History,
   LayoutDashboard,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   Settings,
   Sparkles,
@@ -31,11 +33,14 @@ const COMPACT_HEALTH_LABELS = {
 export function AppLayout({ health, onRefreshHealth }) {
   const location = useLocation();
   const mainContentRef = useRef(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const currentNav =
     NAVIGATION_ITEMS.find((item) =>
       item.end ? location.pathname === item.path : location.pathname.startsWith(item.path)
     ) ?? null;
+
+  const sidebarToggleLabel = sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên';
 
   // Đưa vùng nội dung chính về đầu trang khi chuyển route
   useEffect(() => {
@@ -52,10 +57,11 @@ export function AppLayout({ health, onRefreshHealth }) {
 
       <aside
         id="app-sidebar"
-        className="sidebar"
+        className={`sidebar ${sidebarCollapsed ? 'is-collapsed' : ''}`.trim()}
+        data-collapsed={sidebarCollapsed ? 'true' : 'false'}
         aria-label="Thanh điều hướng ứng dụng"
       >
-        <div className="sidebar-brand">
+        <div className="sidebar-brand" title="TwinklingMotion">
           <div className="brand-row">
             <span className="brand-mark" aria-hidden="true">
               <Sparkles size={20} strokeWidth={2.6} />
@@ -74,11 +80,12 @@ export function AppLayout({ health, onRefreshHealth }) {
                     to={item.path}
                     end={item.end}
                     title={item.label}
+                    aria-label={item.label}
                     className={({ isActive }) =>
                       `nav-link ${isActive ? 'is-active' : ''}`.trim()
                     }
                   >
-                    <Icon size={18} strokeWidth={2.5} aria-hidden="true" />
+                    <Icon size={18} strokeWidth={2.5} aria-hidden="true" className="nav-link-icon" />
                     <span className="nav-link-label">{item.label}</span>
                     <span className="nav-link-badge">{item.shortKey}</span>
                   </NavLink>
@@ -97,6 +104,21 @@ export function AppLayout({ health, onRefreshHealth }) {
       <div className="app-main-wrap">
         <header className="topbar">
           <div className="topbar-left">
+            <button
+              type="button"
+              className="neo-btn neo-btn--secondary sidebar-toggle-btn"
+              onClick={() => setSidebarCollapsed((prev) => !prev)}
+              aria-controls="app-sidebar"
+              aria-expanded={!sidebarCollapsed}
+              aria-label={sidebarToggleLabel}
+              title={sidebarToggleLabel}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen size={18} strokeWidth={2.5} aria-hidden="true" />
+              ) : (
+                <PanelLeftClose size={18} strokeWidth={2.5} aria-hidden="true" />
+              )}
+            </button>
             <h1 className="topbar-title">{currentNav ? currentNav.label : 'Không tìm thấy trang'}</h1>
           </div>
 

@@ -76,7 +76,13 @@ function captureVideoFrameBlob(video, canvas, frameLimits) {
       return;
     }
 
-    // Luôn vẽ khung ảnh webcam gốc (không lật pixel)
+    // Luôn vẽ khung ảnh webcam gốc (không lật pixel, đặt lại ma trận đơn vị trước khi vẽ)
+    if (typeof ctx.setTransform === 'function') {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    if (typeof ctx.clearRect === 'function') {
+      ctx.clearRect(0, 0, dims.width, dims.height);
+    }
     ctx.drawImage(video, 0, 0, dims.width, dims.height);
 
     const supported = Array.isArray(frameLimits?.supported_media_types)

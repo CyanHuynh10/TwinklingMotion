@@ -808,4 +808,107 @@ describe('RecognitionPage — Phase 08 Alphabet Recognition Refactor (Integratio
       expect(screen.getByRole('button', { name: /Thử lại/i })).toBeInTheDocument();
     });
   });
+
+  it('TC03 UI Fix: kiểm chứng mirror OFF/ON đơn lẻ, raw capture không lật pixel, stop/start giữ đúng trạng thái và tọa độ bất đối xứng không bị lật hai lần', async () => {
+    const user = userEvent.setup();
+    const fakeCamA = createFakeMediaStream('cam-1');
+    const fakeCamB = createFakeMediaStream('cam-1');
+    getUserMediaMock.mockResolvedValueOnce(fakeCamA.stream).mockResolvedValueOnce(fakeCamB.stream);
+
+    const sentMirrorFlags = [];
+    // Bàn tay bất đối xứng ở rìa trái khung nguồn (x = 0.18) để kiểm chứng không tự đảo sang 0.82
+    const asymmetricHand = [
+      {
+        hand_index: 0,
+        handedness: 'right',
+        handedness_score: 0.95,
+        landmark_count: 21,
+        landmarks: buildFixtureHandLandmarks(0.18),
+        skeleton_edges: HAND_21_EDGES,
+      },
+    ];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url.endsWith('/api/alphabet/config')) {
+        return makeJsonResponse(200, FIXTURE_CONFIG_READY);
+      }
+      if (url.endsWith('/api/alphabet/guides')) {
+        return makeJsonResponse(200, FIXTURE_GUIDES_UNAVAILABLE);
+      }
+      if (url.includes('/api/alphabet/frame')) {
+        const parsed = new URL(url);
+        sentMirrorFlags.push(parsed.searchParams.get('input_mirrored'));
+        return makeJsonResponse(
+          200,
+          makeFrameResponse({
+            frameId: parsed.searchParams.get('frame_id'),
+            hands: asymmetricHand,
+          })
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const { container } = renderRecognitionPage();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Bật camera/i })).toBeInTheDocument();
+    });
+
+    const stage = container.querySelector('.alphabet-live-stage');
+    Object.defineProperty(stage, 'clientWidth', { configurable: true, value: 640 });
+    Object.defineProperty(stage, 'clientHeight', { configurable: true, value: 480 });
+
+    const viewport = screen.getByTestId('alphabet-live-viewport');
+    const canvas = screen.getByTestId('alphabet-skeleton-canvas');
+    const video = container.querySelector('.alphabet-live-video');
+
+    // Mặc định OFF: không có class is-mirrored trên viewport, video hay canvas
+    expect(viewport).toHaveAttribute('data-mirrored', 'false');
+    expect(viewport).not.toHaveClass('is-mirrored');
+    expect(video).not.toHaveClass('is-mirrored');
+    expect(canvas).not.toHaveClass('is-mirrored');
+
+    await user.click(screen.getByRole('button', { name: /Bật camera/i }));
+    await waitFor(() => {
+      expect(sentMirrorFlags.length).toBeGreaterThanOrEqual(1);
+    });
+
+    // Kiểm tra capture canvas dùng ma trận đơn vị (không scaleX(-1)) và payload gửi input_mirrored=false
+    expect(mockCtx.setTransform).toHaveBeenCalledWith(1, 0, 0, 1, 0, 0);
+    expect(mockCtx.drawImage).toHaveBeenCalledWith(video, 0, 0, 640, 480);
+    expect(sentMirrorFlags.every((flag) => flag === 'false')).toBe(true);
+
+    // Kiểm tra các mốc vẽ ở phía trái (x=0.18 * 640 = 115.2), không bị đảo thành ~524.8
+    await waitFor(() => {
+      const arcXs = mockCtx.arc.mock.calls.map((call) => call[0]);
+      expect(arcXs.some((x) => Math.abs(x - 0.18 * 640) < 1)).toBe(true);
+    });
+
+    // Bật ON -> chỉ viewport mang class is-mirrored (lật 1 lần đồng bộ video+canvas), pill và nút nằm ngoài viewport
+    await user.click(screen.getByRole('button', { name: /Lật gương xem trước: Tắt/i }));
+    expect(viewport).toHaveAttribute('data-mirrored', 'true');
+    expect(viewport).toHaveClass('is-mirrored');
+    expect(video).not.toHaveClass('is-mirrored');
+    expect(canvas).not.toHaveClass('is-mirrored');
+    const stagePill = container.querySelector('.alphabet-stage-pill');
+    expect(stagePill).not.toBeNull();
+    expect(viewport.contains(stagePill)).toBe(false);
+
+    // Tắt về OFF rồi stop/start camera -> giữ OFF và không lật raw payload
+    await user.click(screen.getByRole('button', { name: /Lật gương xem trước: Bật/i }));
+    expect(viewport).toHaveAttribute('data-mirrored', 'false');
+    expect(viewport).not.toHaveClass('is-mirrored');
+
+    await user.click(screen.getByRole('button', { name: /Tắt camera/i }));
+    expect(fakeCamA.stop).toHaveBeenCalled();
+
+    const countBeforeRestart = sentMirrorFlags.length;
+    await user.click(screen.getByRole('button', { name: /Bật camera/i }));
+    await waitFor(() => {
+      expect(sentMirrorFlags.length).toBeGreaterThan(countBeforeRestart);
+    });
+    expect(viewport).toHaveAttribute('data-mirrored', 'false');
+    expect(viewport).not.toHaveClass('is-mirrored');
+    expect(sentMirrorFlags.every((flag) => flag === 'false')).toBe(true);
+  });
 });

@@ -455,11 +455,11 @@ export function RecognitionPage() {
                 </span>
               </div>
 
-              {mirrorPreview && (
-                <span className="alphabet-mirror-note">
-                  Lật gương chỉ áp dụng cho khung xem; pixel gửi backend giữ nguyên gốc.
-                </span>
-              )}
+              <span className="alphabet-mirror-note" data-testid="alphabet-mirror-note">
+                {mirrorPreview
+                  ? 'Lật gương chỉ áp dụng đồng bộ cho khung xem & Skeleton; pixel gửi backend giữ nguyên gốc.'
+                  : 'Khung xem đang giữ nguyên chiều nguồn webcam (không lật gương).'}
+              </span>
             </div>
 
             {camera.cameraError && (
