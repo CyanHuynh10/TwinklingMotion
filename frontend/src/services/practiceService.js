@@ -65,6 +65,11 @@ const PRACTICE_ERROR_MESSAGES_VI = {
     'Không kết nối được tới backend local. Hãy đảm bảo máy chủ FastAPI đang chạy rồi thử lại.',
   request_timeout: 'Yêu cầu tới API Luyện tập đã quá thời gian chờ. Vui lòng thử lại.',
   validation_error: 'Dữ liệu yêu cầu gửi tới API Luyện tập không hợp lệ.',
+  attempt_id_conflict:
+    'Mã yêu cầu lưu (save_attempt_id) đã gắn với một lượt lưu khác trước đó. Không ghi đè dữ liệu cũ.',
+  history_persistence_failed:
+    'Không thể lưu lượt luyện tập vào SQLite cục bộ. Vui lòng kiểm tra backend và thử lại.',
+  history_service_unavailable: 'Dịch vụ lưu lịch sử trên backend tạm thời không khả dụng.',
 };
 
 export class PracticeApiError extends Error {
@@ -105,6 +110,9 @@ export function getVietnamesePracticeErrorMessage(code, fallbackMessage = null, 
   }
   if (httpStatus === 408) {
     return 'Yêu cầu luyện tập quá thời gian xử lý trên backend (HTTP 408). Vui lòng thử lại.';
+  }
+  if (httpStatus === 409) {
+    return PRACTICE_ERROR_MESSAGES_VI.attempt_id_conflict;
   }
   if (httpStatus === 413) {
     return 'Dung lượng tệp video vượt quá giới hạn cho phép (HTTP 413).';
@@ -508,13 +516,14 @@ export async function fetchPracticeConfig({
 
 /**
  * POST /api/practice/evaluate
- * Chỉ gửi đúng { clip_id, vocabulary_id, reference_id, mode }.
+ * Chỉ gửi đúng { clip_id, vocabulary_id, reference_id, mode } và save_attempt_id (UUID chuẩn) khi opt-in lưu.
  */
 export async function evaluatePracticeAttempt({
   clipId,
   vocabularyId,
   referenceId,
   mode,
+  saveAttemptId = null,
   apiBaseUrl = resolveApiBaseUrl(),
   fetchImpl = globalThis.fetch,
   signal,
@@ -548,6 +557,23 @@ export async function evaluatePracticeAttempt({
       message: 'Chế độ nhận diện (mode) phải là real hoặc mock tường minh.',
     });
   }
+  if (saveAttemptId !== null && saveAttemptId !== undefined && !isCanonicalUuid(saveAttemptId)) {
+    throw new PracticeApiError({
+      code: 'validation_error',
+      stage: 'evaluate',
+      message: 'Mã save_attempt_id không phải chuỗi UUID chuẩn hợp lệ.',
+    });
+  }
+
+  const requestBody = {
+    clip_id: clipId,
+    vocabulary_id: vocabularyId,
+    reference_id: referenceId,
+    mode,
+  };
+  if (typeof saveAttemptId === 'string' && saveAttemptId.trim()) {
+    requestBody.save_attempt_id = saveAttemptId.trim().toLowerCase();
+  }
 
   const endpoint = `${apiBaseUrl}/api/practice/evaluate`;
   const response = await fetchWithTimeout(
@@ -558,12 +584,7 @@ export async function evaluatePracticeAttempt({
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      body: JSON.stringify({
-        clip_id: clipId,
-        vocabulary_id: vocabularyId,
-        reference_id: referenceId,
-        mode,
-      }),
+      body: JSON.stringify(requestBody),
     },
     { fetchImpl, signal, timeoutMs, stage: 'evaluate' }
   );

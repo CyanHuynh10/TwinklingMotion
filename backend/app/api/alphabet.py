@@ -1,7 +1,7 @@
 import asyncio
 import re
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from anyio import fail_after
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -13,6 +13,8 @@ from ..alphabet.constants import SUPPORTED_IMAGE_MEDIA_TYPES
 from ..alphabet.errors import AlphabetError
 from ..alphabet.guides import AlphabetGuideRecord
 from ..alphabet.service import AlphabetFrameResult, AlphabetService
+from ..history.errors import HistoryError
+from ..history.service import HistoryService, SavedAttemptOutcome
 from ..schemas.alphabet import (
     AlphabetClassificationSchema,
     AlphabetConfigResponse,
@@ -30,7 +32,31 @@ from ..schemas.alphabet import (
 )
 
 FRAME_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
-ALLOWED_FRAME_QUERY_PARAMS = frozenset({"input_mirrored", "frame_id"})
+ALLOWED_FRAME_QUERY_PARAMS = frozenset({"input_mirrored", "frame_id", "save_attempt_id"})
+
+
+def _parse_canonical_uuid_query(value: str) -> str:
+    if "/" in value or "\\" in value or ".." in value:
+        raise _http_error(
+            400,
+            "invalid_save_attempt_id",
+            "save_attempt_id must be a valid canonical hyphenated UUID.",
+        )
+    try:
+        parsed = UUID(value)
+    except ValueError:
+        raise _http_error(
+            400,
+            "invalid_save_attempt_id",
+            "save_attempt_id must be a valid canonical hyphenated UUID.",
+        ) from None
+    if value.lower() != str(parsed):
+        raise _http_error(
+            400,
+            "invalid_save_attempt_id",
+            "save_attempt_id must be a canonical hyphenated UUID.",
+        )
+    return str(parsed)
 
 
 def _http_error(status: int, code: str, message: str) -> HTTPException:
@@ -41,7 +67,10 @@ def _http_error(status: int, code: str, message: str) -> HTTPException:
     )
 
 
-def _serialize_frame_result(result: AlphabetFrameResult) -> AlphabetFrameResponse:
+def _serialize_frame_result(
+    result: AlphabetFrameResult,
+    save_outcome: SavedAttemptOutcome | None = None,
+) -> AlphabetFrameResponse:
     hands_payload = [
         AlphabetDetectedHandSchema(
             hand_index=hand.hand_index,
@@ -71,7 +100,11 @@ def _serialize_frame_result(result: AlphabetFrameResult) -> AlphabetFrameRespons
     return AlphabetFrameResponse(
         frame_id=result.frame_id,
         pipeline_version=result.pipeline_version,
-        persisted=result.persisted,
+        persisted=save_outcome.persisted if save_outcome is not None else result.persisted,
+        attempt_id=save_outcome.attempt_id if save_outcome is not None else None,
+        save_status=save_outcome.save_status if save_outcome is not None else "not_requested",
+        save_reason=save_outcome.save_reason if save_outcome is not None else None,
+        saved_at=save_outcome.saved_at if save_outcome is not None else None,
         image=AlphabetFrameImageSchema(
             width=result.width,
             height=result.height,
@@ -139,6 +172,8 @@ def create_alphabet_router(
     storage_root: Path,
     config: AlphabetConfig,
     service: AlphabetService | None = None,
+    *,
+    history_service: HistoryService | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/alphabet", tags=["alphabet"])
     alphabet_service = service or AlphabetService(storage_root, config)
@@ -190,7 +225,7 @@ def create_alphabet_router(
         response_model=AlphabetFrameResponse,
         responses={
             status: {"model": AlphabetErrorResponse}
-            for status in (400, 408, 413, 415, 422, 503)
+            for status in (400, 408, 409, 413, 415, 422, 503)
         },
         openapi_extra={
             "requestBody": {
@@ -219,6 +254,13 @@ def create_alphabet_router(
                 "can ignore stale results. Generated automatically if omitted."
             ),
         ),
+        save_attempt_id: str | None = Query(
+            None,
+            description=(
+                "Optional canonical UUID for one-shot opt-in persistence of a valid real Alphabet "
+                "classification result produced by the server. Omit during live streaming."
+            ),
+        ),
     ) -> AlphabetFrameResponse:
         response.headers["Cache-Control"] = "no-store"
 
@@ -228,7 +270,7 @@ def create_alphabet_router(
             raise _http_error(
                 400,
                 "unexpected_query_parameter",
-                "Only 'input_mirrored' and 'frame_id' query parameters are accepted.",
+                "Only 'input_mirrored', 'frame_id', and optional 'save_attempt_id' query parameters are accepted.",
             )
 
         if frame_id is not None and not FRAME_ID_PATTERN.fullmatch(frame_id):
@@ -237,6 +279,9 @@ def create_alphabet_router(
                 "invalid_frame_id",
                 "frame_id must be 1..64 ASCII characters from [A-Za-z0-9._:-].",
             )
+        canonical_save_id = (
+            _parse_canonical_uuid_query(save_attempt_id) if save_attempt_id is not None else None
+        )
         correlation_id = frame_id if frame_id is not None else str(uuid4())
 
         media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
@@ -298,6 +343,25 @@ def create_alphabet_router(
             except TimeoutError:
                 raise _http_error(408, "frame_timeout", "Alphabet frame processing timed out.") from None
 
-        return _serialize_frame_result(result)
+        save_outcome: SavedAttemptOutcome | None = None
+        if canonical_save_id is not None:
+            if history_service is None:
+                raise _http_error(
+                    503,
+                    "history_service_unavailable",
+                    "History persistence service is not configured for alphabet recognition.",
+                )
+            try:
+                save_outcome = await run_in_threadpool(
+                    history_service.save_alphabet_attempt,
+                    request_id=canonical_save_id,
+                    frame_result=result,
+                    explicit_frame_id=(frame_id is not None),
+                    adapter_is_mock=alphabet_service.adapter_is_mock,
+                )
+            except HistoryError as error:
+                raise _http_error(error.status, error.code, str(error)) from None
+
+        return _serialize_frame_result(result, save_outcome=save_outcome)
 
     return router

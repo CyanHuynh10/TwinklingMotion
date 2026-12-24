@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   Camera,
   CameraOff,
+  CheckCircle2,
   Eye,
   EyeOff,
   FlipHorizontal2,
   Hand,
+  Info,
+  Loader2,
   RefreshCw,
+  Save,
 } from 'lucide-react';
 import { AlphabetGuidePanel } from '../components/AlphabetGuidePanel';
 import { NeoCard } from '../components/NeoCard';
@@ -23,10 +29,14 @@ import {
   isAbortError,
   resolveAlphabetOutput,
 } from '../services/alphabetService';
+import { formatUtcTimestampVi } from '../services/historyService';
+import { fetchAppSettings } from '../services/settingsService';
 import { drawLiveHandsSkeleton } from '../utils/handSkeletonUtils';
 import '../styles/alphabet-recognition.css';
+import '../styles/history-settings.css';
 
 export function RecognitionPage() {
+  const inRouter = useInRouterContext();
   const [config, setConfig] = useState(null);
   const [guidesOverview, setGuidesOverview] = useState(null);
   const [configLoading, setConfigLoading] = useState(true);
@@ -35,6 +45,7 @@ export function RecognitionPage() {
   // Lật gương ảnh xem trước mặc định OFF; áp dụng 1 phép biến đổi đồng nhất cho cả video và canvas
   const [mirrorPreview, setMirrorPreview] = useState(false);
   const [showSkeleton, setShowSkeleton] = useState(true);
+  const [settingsError, setSettingsError] = useState(null);
 
   // Trạng thái tra cứu mẫu hướng dẫn (độc lập với kết quả dự đoán)
   const [selectedLetter, setSelectedLetter] = useState(null);
@@ -45,6 +56,9 @@ export function RecognitionPage() {
   const stageRef = useRef(null);
   const overlayCanvasRef = useRef(null);
   const configAbortRef = useRef(null);
+  const settingsAbortRef = useRef(null);
+  const settingsSeqRef = useRef(0);
+  const userToggledDisplayRef = useRef({ show_skeleton: false, mirror_preview: false });
   const guideAbortRef = useRef(null);
   const guideRequestSeqRef = useRef(0);
 
@@ -88,19 +102,69 @@ export function RecognitionPage() {
     }
   }, []);
 
+  const loadSettings = useCallback(async ({ forceApply = false } = {}) => {
+    if (settingsAbortRef.current) {
+      settingsAbortRef.current.abort();
+      settingsAbortRef.current = null;
+    }
+    const seq = settingsSeqRef.current + 1;
+    settingsSeqRef.current = seq;
+    const controller = new AbortController();
+    settingsAbortRef.current = controller;
+
+    try {
+      const data = await fetchAppSettings({ signal: controller.signal });
+      if (settingsSeqRef.current !== seq) {
+        return;
+      }
+      setSettingsError(null);
+      if (forceApply || !userToggledDisplayRef.current.show_skeleton) {
+        setShowSkeleton(data.recognition.show_skeleton);
+      }
+      if (forceApply || !userToggledDisplayRef.current.mirror_preview) {
+        setMirrorPreview(data.recognition.mirror_preview);
+      }
+    } catch (error) {
+      if (isAbortError(error) || settingsSeqRef.current !== seq) {
+        return;
+      }
+      // Fallback an toàn về defaults (Skeleton ON, mirror OFF), không tự bật webcam hay ghi DB
+      if (forceApply || !userToggledDisplayRef.current.show_skeleton) {
+        setShowSkeleton(true);
+      }
+      if (forceApply || !userToggledDisplayRef.current.mirror_preview) {
+        setMirrorPreview(false);
+      }
+      setSettingsError(
+        error?.message ||
+          'Không thể tải cài đặt hiển thị từ backend; đang dùng mặc định (Skeleton: Hiện, Lật gương: Tắt).'
+      );
+    } finally {
+      if (settingsAbortRef.current === controller) {
+        settingsAbortRef.current = null;
+      }
+    }
+  }, []);
+
   useEffect(() => {
     loadConfigAndGuides();
+    loadSettings();
     return () => {
+      settingsSeqRef.current += 1;
       if (configAbortRef.current) {
         configAbortRef.current.abort();
         configAbortRef.current = null;
+      }
+      if (settingsAbortRef.current) {
+        settingsAbortRef.current.abort();
+        settingsAbortRef.current = null;
       }
       if (guideAbortRef.current) {
         guideAbortRef.current.abort();
         guideAbortRef.current = null;
       }
     };
-  }, [loadConfigAndGuides]);
+  }, [loadConfigAndGuides, loadSettings]);
 
   const detectorReady = config ? config.detector?.status === 'ready' : true;
   const frameLimits = config?.frame_limits || DEFAULT_FRAME_LIMITS;
@@ -236,6 +300,16 @@ export function RecognitionPage() {
     config?.model?.status === 'unavailable' ||
     camera.latestFrame?.classification?.status === 'model_unavailable';
 
+  const historySaveConfig = config?.history_save || null;
+  const historySaveAvailable = historySaveConfig?.available === true && !modelUnavailable;
+  const isSaveBusy =
+    camera.saveState.status === 'armed' || camera.saveState.status === 'saving';
+  const canTriggerSave =
+    historySaveAvailable && camera.cameraState === 'active' && !isSaveBusy;
+  const savedHistoryHref = camera.saveState.attemptId
+    ? `/history?attempt=${camera.saveState.attemptId}`
+    : '/history';
+
   const detectorStatus = config?.detector?.status || (configLoading ? 'loading' : 'unknown');
   const handCount =
     camera.cameraState === 'active' && Number.isFinite(camera.latestFrame?.detector?.hand_count)
@@ -294,6 +368,28 @@ export function RecognitionPage() {
           >
             <RefreshCw size={14} strokeWidth={2.5} aria-hidden="true" />
             <span>Thử lại</span>
+          </button>
+        </div>
+      )}
+
+      {settingsError && (
+        <div className="settings-inline-warn" role="alert" data-testid="recognition-settings-error">
+          <span>
+            <AlertTriangle
+              size={15}
+              strokeWidth={2.5}
+              style={{ verticalAlign: 'text-bottom', marginRight: '6px' }}
+              aria-hidden="true"
+            />
+            {settingsError}
+          </span>
+          <button
+            type="button"
+            className="neo-btn neo-btn--sm neo-btn--secondary"
+            onClick={() => loadSettings({ forceApply: true })}
+          >
+            <RefreshCw size={14} strokeWidth={2.5} aria-hidden="true" />
+            <span>Thử lại cài đặt</span>
           </button>
         </div>
       )}
@@ -361,7 +457,10 @@ export function RecognitionPage() {
                     mirrorPreview ? 'neo-btn--cyan' : 'neo-btn--secondary'
                   }`}
                   aria-pressed={mirrorPreview}
-                  onClick={() => setMirrorPreview((prev) => !prev)}
+                  onClick={() => {
+                    userToggledDisplayRef.current.mirror_preview = true;
+                    setMirrorPreview((prev) => !prev);
+                  }}
                 >
                   <FlipHorizontal2 size={15} strokeWidth={2.5} aria-hidden="true" />
                   <span>
@@ -375,7 +474,10 @@ export function RecognitionPage() {
                     showSkeleton ? 'neo-btn--cyan' : 'neo-btn--secondary'
                   }`}
                   aria-pressed={showSkeleton}
-                  onClick={() => setShowSkeleton((prev) => !prev)}
+                  onClick={() => {
+                    userToggledDisplayRef.current.show_skeleton = true;
+                    setShowSkeleton((prev) => !prev);
+                  }}
                 >
                   {showSkeleton ? (
                     <Eye size={15} strokeWidth={2.5} aria-hidden="true" />
@@ -573,6 +675,149 @@ export function RecognitionPage() {
                   bàn tay thật và giữ kết quả {unknownLabel}.
                 </p>
               )}
+
+              {/* Lưu kết quả nhận diện một lần (one-shot next frame) theo config.history_save.available */}
+              <div className="alphabet-save-bar" data-testid="recognition-save-section">
+                <div className="alphabet-save-row">
+                  <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--tm-ink-muted)' }}>
+                    {!historySaveAvailable ? (
+                      <span data-testid="recognition-save-unavailable-note">
+                        {historySaveConfig?.notice ||
+                          'Chức năng lưu lịch sử nhận diện chữ cái hiện tạm khóa vì chưa có model phân loại Alphabet thật được bàn giao.'}
+                      </span>
+                    ) : camera.cameraState !== 'active' ? (
+                      <span>
+                        Bật camera trực tiếp để lưu chủ động kết quả nhận diện của đúng 1 khung
+                        hình kế tiếp (không lưu ảnh/video/Landmarks thô).
+                      </span>
+                    ) : (
+                      <span>
+                        Bấm lưu để ghi nhận đúng 1 khung hình kế tiếp có dự đoán hợp lệ từ model
+                        thật (không tự lưu liên tục, không lưu ảnh/Landmarks).
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="neo-btn neo-btn--sm"
+                    disabled={!canTriggerSave}
+                    onClick={() => camera.requestOneShotSave()}
+                    data-testid="recognition-save-btn"
+                  >
+                    {isSaveBusy ? (
+                      <>
+                        <Loader2 size={14} strokeWidth={2.5} className="spin-icon" aria-hidden="true" />
+                        <span>
+                          {camera.saveState.status === 'saving'
+                            ? 'Đang lưu khung hình...'
+                            : 'Đang chờ khung kế tiếp...'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Save size={14} strokeWidth={2.5} aria-hidden="true" />
+                        <span>Lưu kết quả nhận diện</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {(camera.saveState.status === 'saved' ||
+                  camera.saveState.status === 'already_saved') && (
+                  <div
+                    className="save-status-banner save-status-banner--saved"
+                    style={{ marginTop: 0 }}
+                    role="status"
+                    aria-live="polite"
+                    data-testid="recognition-save-success"
+                  >
+                    <div className="save-status-copy">
+                      <div className="save-status-title">
+                        <CheckCircle2 size={16} strokeWidth={2.5} aria-hidden="true" />
+                        <span>
+                          {camera.saveState.status === 'already_saved'
+                            ? `Kết quả đã được lưu trước đó (#${camera.saveState.attemptId ?? '—'})`
+                            : `Đã lưu kết quả chữ "${camera.saveState.label || '—'}" vào lịch sử (#${camera.saveState.attemptId ?? '—'})`}
+                        </span>
+                      </div>
+                      <p className="save-status-desc">
+                        {camera.saveState.savedAt
+                          ? `Lưu lúc ${formatUtcTimestampVi(camera.saveState.savedAt)} · `
+                          : ''}
+                        Không lưu ảnh webcam hay Landmarks thô. Các khung hình tiếp theo không tự
+                        lưu.
+                      </p>
+                    </div>
+                    {camera.saveState.attemptId &&
+                      (inRouter ? (
+                        <Link
+                          to={savedHistoryHref}
+                          className="neo-btn neo-btn--sm"
+                          data-testid="recognition-view-saved-history-link"
+                        >
+                          <span>Xem lịch sử</span>
+                          <ArrowRight size={14} strokeWidth={2.5} aria-hidden="true" />
+                        </Link>
+                      ) : (
+                        <a
+                          href={savedHistoryHref}
+                          className="neo-btn neo-btn--sm"
+                          data-testid="recognition-view-saved-history-link"
+                        >
+                          <span>Xem lịch sử</span>
+                          <ArrowRight size={14} strokeWidth={2.5} aria-hidden="true" />
+                        </a>
+                      ))}
+                  </div>
+                )}
+
+                {camera.saveState.status === 'not_saved' && (
+                  <div
+                    className="save-status-banner save-status-banner--warn"
+                    style={{ marginTop: 0 }}
+                    role="status"
+                    aria-live="polite"
+                    data-testid="recognition-save-not-saved"
+                  >
+                    <div className="save-status-copy">
+                      <div className="save-status-title">
+                        <Info size={16} strokeWidth={2.5} aria-hidden="true" />
+                        <span>Không lưu bản ghi ({camera.saveState.reason || 'not_saved'})</span>
+                      </div>
+                      <p className="save-status-desc">{camera.saveState.message}</p>
+                    </div>
+                  </div>
+                )}
+
+                {camera.saveState.status === 'error' && (
+                  <div
+                    className="save-status-banner save-status-banner--error"
+                    style={{ marginTop: 0 }}
+                    role="alert"
+                    data-testid="recognition-save-error"
+                  >
+                    <div className="save-status-copy">
+                      <div className="save-status-title">
+                        <AlertTriangle size={16} strokeWidth={2.5} aria-hidden="true" />
+                        <span>Lưu kết quả nhận diện thất bại</span>
+                      </div>
+                      <p className="save-status-desc">{camera.saveState.message}</p>
+                    </div>
+                    {canTriggerSave && (
+                      <button
+                        type="button"
+                        className="neo-btn neo-btn--sm neo-btn--secondary"
+                        onClick={() => camera.requestOneShotSave()}
+                        data-testid="recognition-retry-save-btn"
+                      >
+                        <RefreshCw size={14} strokeWidth={2.5} aria-hidden="true" />
+                        <span>Thử lưu khung kế tiếp</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </NeoCard>
         </div>

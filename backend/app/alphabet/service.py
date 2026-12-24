@@ -127,10 +127,35 @@ class AlphabetService:
     def config(self) -> AlphabetConfig:
         return self._config
 
+    @property
+    def adapter_is_mock(self) -> bool:
+        return bool(getattr(self._adapter, "is_mock", False)) or (
+            "mock" in (self._adapter.adapter_name or "").lower()
+        )
+
     def get_config_payload(self) -> dict[str, object]:
         detector_info = self._detector.availability()
         guide_info = self._guides.overview()
         model_available = self._adapter.is_available()
+        history_save_available = bool(model_available and not self.adapter_is_mock)
+        if history_save_available:
+            history_save_reason = None
+            history_save_notice = (
+                "Có thể chủ động lưu một lần kết quả nhận diện chữ cái thật hợp lệ bằng cách gửi "
+                "save_attempt_id (UUID) kèm khung hình kế tiếp; hệ thống không tự lưu từng frame "
+                "và không lưu ảnh webcam hay Landmarks thô."
+            )
+        elif self.adapter_is_mock:
+            history_save_reason = "mock_adapter_not_allowed"
+            history_save_notice = (
+                "Không cho phép lưu kết quả nhận diện chữ cái giả lập vào lịch sử thật."
+            )
+        else:
+            history_save_reason = "model_unavailable"
+            history_save_notice = (
+                "Chức năng lưu lịch sử nhận diện chữ cái hiện tạm khóa vì chưa có model phân loại "
+                "Alphabet thật được bàn giao."
+            )
         return {
             "pipeline_version": ALPHABET_PIPELINE_VERSION,
             "target_letters": list(TARGET_ALPHABET_LETTERS),
@@ -187,6 +212,16 @@ class AlphabetService:
                     "If preview mirror is toggled on in UI, apply the same horizontal transform "
                     "to both video and skeleton canvas once so pixels are never double-flipped."
                 ),
+            },
+            "history_save": {
+                "supported": True,
+                "available": history_save_available,
+                "opt_in_query_param": "save_attempt_id",
+                "default_persists": False,
+                "requires_valid_real_prediction": True,
+                "persists_images_or_landmarks": False,
+                "reason": history_save_reason,
+                "notice": history_save_notice,
             },
         }
 

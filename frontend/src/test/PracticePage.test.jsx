@@ -734,16 +734,36 @@ describe('PracticePage UI Integration (Phase 09)', () => {
   });
 
   it('TC01: không xem lỗi mạng/503 là trạng thái trống và cho phép thử lại', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        status: 503,
-        json: async () => ({ detail: { code: 'database_unavailable', message: 'DB down' } }),
-      })
-      .mockResolvedValueOnce({
+    let configCalls = 0;
+    const fetchMock = vi.fn(async (url) => {
+      if (url === `${API_BASE}/api/settings`) {
+        return {
+          status: 200,
+          json: async () => ({
+            recognition: { show_skeleton: true, mirror_preview: false },
+            practice: { show_skeleton: true, mirror_preview: false },
+            defaults: {
+              recognition: { show_skeleton: true, mirror_preview: false },
+              practice: { show_skeleton: true, mirror_preview: false },
+            },
+            persisted: false,
+            updated_at: null,
+            policies: {},
+          }),
+        };
+      }
+      configCalls += 1;
+      if (configCalls === 1) {
+        return {
+          status: 503,
+          json: async () => ({ detail: { code: 'database_unavailable', message: 'DB down' } }),
+        };
+      }
+      return {
         status: 200,
         json: async () => makeBaseConfig(),
-      });
+      };
+    });
 
     const user = userEvent.setup();
     render(<PracticePage apiBaseUrl={API_BASE} fetchImpl={fetchMock} />);

@@ -62,6 +62,19 @@ class AlphabetMirrorPolicySchema(BaseModel):
     guidance: str
 
 
+class AlphabetHistorySaveConfigSchema(BaseModel):
+    """Cấu hình lưu lịch sử chủ động một lần cho kết quả nhận diện chữ cái thật hợp lệ."""
+
+    supported: Literal[True] = True
+    available: bool
+    opt_in_query_param: Literal["save_attempt_id"] = "save_attempt_id"
+    default_persists: Literal[False] = False
+    requires_valid_real_prediction: Literal[True] = True
+    persists_images_or_landmarks: Literal[False] = False
+    reason: str | None
+    notice: str
+
+
 class AlphabetConfigResponse(BaseModel):
     pipeline_version: str
     target_letters: list[str]
@@ -75,6 +88,7 @@ class AlphabetConfigResponse(BaseModel):
     guides: AlphabetGuideOverviewSchema
     frame_limits: AlphabetFrameLimitsSchema
     mirror_policy: AlphabetMirrorPolicySchema
+    history_save: AlphabetHistorySaveConfigSchema
 
 
 class AlphabetLandmarkPointSchema(BaseModel):
@@ -137,6 +151,10 @@ class AlphabetFrameResponse(BaseModel):
     frame_id: str
     pipeline_version: str
     persisted: bool
+    attempt_id: int | None = None
+    save_status: Literal["not_requested", "saved", "already_saved", "not_saved"] = "not_requested"
+    save_reason: str | None = None
+    saved_at: str | None = None
     image: AlphabetFrameImageSchema
     detector: AlphabetFrameDetectorSchema
     classification: AlphabetClassificationSchema

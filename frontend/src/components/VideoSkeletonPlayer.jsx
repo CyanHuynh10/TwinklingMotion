@@ -16,6 +16,8 @@ export function VideoSkeletonPlayer({
   videoUrl,
   artifact = null,
   clipSummary = null,
+  showSkeleton = undefined,
+  onToggleShowSkeleton = null,
   mirrorPreview = false,
   onToggleMirrorPreview = null,
   onMetadataLoaded = null,
@@ -36,7 +38,19 @@ export function VideoSkeletonPlayer({
   const rafIdRef = useRef(null);
   const pendingSeekSecRef = useRef(null);
 
-  const [showOverlay, setShowOverlay] = useState(true);
+  const [internalShowOverlay, setInternalShowOverlay] = useState(
+    typeof showSkeleton === 'boolean' ? showSkeleton : true
+  );
+  const isControlledOverlay = typeof showSkeleton === 'boolean';
+  const showOverlay = isControlledOverlay ? showSkeleton : internalShowOverlay;
+
+  const handleToggleOverlay = () => {
+    if (typeof onToggleShowSkeleton === 'function') {
+      onToggleShowSkeleton();
+      return;
+    }
+    setInternalShowOverlay((prev) => !prev);
+  };
   const [frameStatus, setFrameStatus] = useState({
     index: -1,
     totalFrames: 0,
@@ -390,7 +404,7 @@ export function VideoSkeletonPlayer({
             type="button"
             className={`neo-btn neo-btn--sm ${showOverlay ? 'neo-btn--cyan' : 'neo-btn--secondary'}`}
             aria-pressed={showOverlay}
-            onClick={() => setShowOverlay((prev) => !prev)}
+            onClick={handleToggleOverlay}
             disabled={!hasSkeleton}
           >
             {showOverlay ? (

@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA_STATEMENTS = (
     """
@@ -23,7 +23,8 @@ SCHEMA_STATEMENTS = (
         reference_sample_id INTEGER REFERENCES reference_samples(id),
         recording_path TEXT,
         landmarks_path TEXT,
-        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        request_id TEXT
     )
     """,
     """
@@ -39,4 +40,25 @@ SCHEMA_STATEMENTS = (
         value TEXT NOT NULL
     )
     """,
+)
+
+SCHEMA_INDEX_STATEMENTS = (
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_attempts_request_id
+    ON attempts (request_id)
+    WHERE request_id IS NOT NULL
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_attempts_kind_created_id
+    ON attempts (kind, created_at DESC, id DESC)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_attempts_created_id
+    ON attempts (created_at DESC, id DESC)
+    """,
+)
+
+MIGRATION_V1_TO_V2_STATEMENTS = (
+    "ALTER TABLE attempts ADD COLUMN request_id TEXT",
+    *SCHEMA_INDEX_STATEMENTS,
 )

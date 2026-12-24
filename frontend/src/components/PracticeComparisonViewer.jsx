@@ -45,12 +45,37 @@ export function PracticeComparisonViewer({
   focusedGroupName = null,
   onSelectPathIndex,
   onSelectFocusGroup,
+  defaultShowSkeleton = true,
+  defaultMirrorPreview = false,
   apiBaseUrl = resolveApiBaseUrl(),
   fetchImpl = globalThis.fetch,
 }) {
-  const [userMirror, setUserMirror] = useState(false);
+  const [userShowSkeleton, setUserShowSkeleton] = useState(defaultShowSkeleton);
+  const [refShowSkeleton, setRefShowSkeleton] = useState(defaultShowSkeleton);
+  const [userMirror, setUserMirror] = useState(defaultMirrorPreview);
   const [refMirror, setRefMirror] = useState(false);
   const [isPathPlaying, setIsPathPlaying] = useState(false);
+
+  const userToggledRef = useRef({
+    userShowSkeleton: false,
+    refShowSkeleton: false,
+    userMirror: false,
+  });
+
+  useEffect(() => {
+    if (!userToggledRef.current.userShowSkeleton) {
+      setUserShowSkeleton(defaultShowSkeleton);
+    }
+    if (!userToggledRef.current.refShowSkeleton) {
+      setRefShowSkeleton(defaultShowSkeleton);
+    }
+  }, [defaultShowSkeleton]);
+
+  useEffect(() => {
+    if (!userToggledRef.current.userMirror) {
+      setUserMirror(defaultMirrorPreview);
+    }
+  }, [defaultMirrorPreview]);
   const [userVideoError, setUserVideoError] = useState(false);
   const [refVideoError, setRefVideoError] = useState(false);
   const [userLoadedMeta, setUserLoadedMeta] = useState(null);
@@ -578,8 +603,16 @@ export function PracticeComparisonViewer({
                 videoUrl={userHasValidVideo ? userLocalVideoUrl : null}
                 skeletonOnly={!userHasValidVideo && userHasValidSkeleton}
                 artifact={userHasValidSkeleton ? userArtifact : null}
+                showSkeleton={userShowSkeleton}
+                onToggleShowSkeleton={() => {
+                  userToggledRef.current.userShowSkeleton = true;
+                  setUserShowSkeleton((prev) => !prev);
+                }}
                 mirrorPreview={userMirror}
-                onToggleMirrorPreview={() => setUserMirror((prev) => !prev)}
+                onToggleMirrorPreview={() => {
+                  userToggledRef.current.userMirror = true;
+                  setUserMirror((prev) => !prev);
+                }}
                 onMetadataLoaded={(meta) => {
                   setUserLoadedMeta(meta);
                   setUserVideoError(false);
@@ -663,6 +696,11 @@ export function PracticeComparisonViewer({
                 videoUrl={refHasValidVideo ? resolvedMedia.referenceVideoUrl : null}
                 skeletonOnly={!refHasValidVideo && refHasValidSkeleton}
                 artifact={refHasValidSkeleton ? refArtifact : null}
+                showSkeleton={refShowSkeleton}
+                onToggleShowSkeleton={() => {
+                  userToggledRef.current.refShowSkeleton = true;
+                  setRefShowSkeleton((prev) => !prev);
+                }}
                 mirrorPreview={refMirror}
                 onToggleMirrorPreview={() => setRefMirror((prev) => !prev)}
                 onMetadataLoaded={(meta) => {

@@ -1,10 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_FRAME_LIMITS,
+  formatAlphabetSaveReasonVi,
   isAbortError,
   sendAlphabetFrame,
 } from '../services/alphabetService';
+import { generateCanonicalUuid } from '../services/historyService';
 import { computeCaptureDimensions } from '../utils/handSkeletonUtils';
+
+const INITIAL_SAVE_STATE = {
+  status: 'idle', // idle | armed | saving | saved | already_saved | not_saved | error
+  attemptId: null,
+  label: null,
+  confidence: null,
+  savedAt: null,
+  reason: null,
+  code: null,
+  message: null,
+};
 
 const BASE_LOOP_DELAY_MS = 80;
 const BUSY_BASE_BACKOFF_MS = 400;
@@ -152,12 +165,15 @@ export function useAlphabetLiveCamera({
   const [isFrameInFlight, setIsFrameInFlight] = useState(false);
   const [latestFrame, setLatestFrame] = useState(null);
   const [videoDimensions, setVideoDimensions] = useState({ width: 0, height: 0 });
+  const [saveState, setSaveState] = useState(INITIAL_SAVE_STATE);
 
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const captureCanvasRef = useRef(null);
   const abortControllerRef = useRef(null);
   const loopTimerRef = useRef(null);
+  // Cờ one-shot lưu đúng 1 khung hình kế tiếp (chứa { saveAttemptId }, bị xóa ngay trước khi gửi request)
+  const pendingSaveRef = useRef(null);
 
   const sessionIdRef = useRef(0);
   const frameSeqRef = useRef(0);
@@ -247,6 +263,7 @@ export function useAlphabetLiveCamera({
       sessionIdRef.current += 1;
       activeRef.current = false;
       consecutiveErrorCountRef.current = 0;
+      pendingSaveRef.current = null;
       clearScheduledTimer();
       abortInFlightRequest();
       releaseStreamTracks();
@@ -254,6 +271,7 @@ export function useAlphabetLiveCamera({
       setLatestFrame(null);
       setFrameError(null);
       setIsLoopPaused(false);
+      setSaveState(INITIAL_SAVE_STATE);
       setVideoDimensions({ width: 0, height: 0 });
       if (!preserveCameraError) {
         setCameraError(null);
@@ -303,6 +321,16 @@ export function useAlphabetLiveCamera({
         }
 
         if (captured.error || !captured.blob) {
+          if (pendingSaveRef.current) {
+            pendingSaveRef.current = null;
+            setSaveState({
+              ...INITIAL_SAVE_STATE,
+              status: 'error',
+              code: captured.error || 'capture_failed',
+              message:
+                'Không thể chụp khung hình hợp lệ để lưu kết quả nhận diện. Cờ lưu đã được đặt lại.',
+            });
+          }
           setLatestFrame(null);
           setFrameError({
             code: captured.error || 'capture_failed',
@@ -329,6 +357,18 @@ export function useAlphabetLiveCamera({
         inFlightRef.current = true;
         setIsFrameInFlight(true);
 
+        // Lấy và xóa cờ one-shot NGAY LẬP TỨC trước khi gửi request để mọi khung hình sau không bao giờ tự lưu
+        const armedSave = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        if (armedSave) {
+          setSaveState((prev) => ({
+            ...INITIAL_SAVE_STATE,
+            status: 'saving',
+            message: 'Đang gửi và lưu kết quả của khung hình kế tiếp...',
+            attemptId: prev.attemptId,
+          }));
+        }
+
         const timeoutMs = Number.isFinite(limits.timeout_seconds)
           ? Math.max(6000, Math.round((limits.timeout_seconds + 1.5) * 1000))
           : 7000;
@@ -337,13 +377,17 @@ export function useAlphabetLiveCamera({
         let shouldPause = false;
 
         try {
-          const result = await sendFrameImplRef.current({
+          const frameCallParams = {
             blob: captured.blob,
             frameId,
             inputMirrored: false,
             signal: controller.signal,
             timeoutMs,
-          });
+          };
+          if (armedSave?.saveAttemptId) {
+            frameCallParams.saveAttemptId = armedSave.saveAttemptId;
+          }
+          const result = await sendFrameImplRef.current(frameCallParams);
 
           // Bỏ qua mọi kết quả cũ (stale) nếu session đổi, camera dừng hoặc lệch frame_id
           if (
@@ -359,6 +403,40 @@ export function useAlphabetLiveCamera({
           setFrameError(null);
           setIsLoopPaused(false);
           setLatestFrame(result);
+
+          if (armedSave) {
+            if (
+              result.persisted === true &&
+              (result.save_status === 'saved' || result.save_status === 'already_saved')
+            ) {
+              setSaveState({
+                status: result.save_status,
+                attemptId: result.attempt_id ?? null,
+                label:
+                  result.classification?.display_label || result.classification?.label || null,
+                confidence:
+                  typeof result.classification?.confidence === 'number' &&
+                  Number.isFinite(result.classification.confidence)
+                    ? result.classification.confidence
+                    : null,
+                savedAt: result.saved_at || null,
+                reason: null,
+                code: null,
+                message:
+                  result.save_status === 'already_saved'
+                    ? 'Kết quả khung hình này đã được lưu trước đó (idempotent).'
+                    : 'Đã lưu kết quả nhận diện chữ cái vào lịch sử SQLite.',
+              });
+            } else {
+              const reason = result.save_reason || 'not_saved';
+              setSaveState({
+                ...INITIAL_SAVE_STATE,
+                status: 'not_saved',
+                reason,
+                message: formatAlphabetSaveReasonVi(reason),
+              });
+            }
+          }
         } catch (error) {
           if (
             !activeRef.current ||
@@ -377,6 +455,18 @@ export function useAlphabetLiveCamera({
             httpStatus: error?.httpStatus ?? null,
             message: error?.message || 'Lỗi khi gửi khung hình tới backend.',
           });
+
+          if (armedSave) {
+            // UUID đã bị xóa ở trên — không tái sử dụng cho bất kỳ khung hình nào khác
+            setSaveState({
+              ...INITIAL_SAVE_STATE,
+              status: 'error',
+              code,
+              message:
+                error?.message ||
+                'Không thể lưu kết quả nhận diện do lỗi kết nối/backend. Bạn có thể bấm lưu lại cho khung hình mới.',
+            });
+          }
 
           if (code === 'detector_unavailable' || code === 'image_decoder_unavailable') {
             // Dừng vòng lặp tự động khi backend thiếu detector/decoder để không gửi 503 liên tục
@@ -422,17 +512,19 @@ export function useAlphabetLiveCamera({
       const targetDeviceId =
         typeof overrideDeviceId === 'string' ? overrideDeviceId : selectedDeviceId;
 
-      // Dọn session trước và tạo sessionId mới để hủy toàn bộ response cũ
+      // Dọn session trước và tạo sessionId mới để hủy toàn bộ response cũ & reset cờ lưu one-shot
       sessionIdRef.current += 1;
       const mySession = sessionIdRef.current;
       activeRef.current = false;
       consecutiveErrorCountRef.current = 0;
+      pendingSaveRef.current = null;
       clearScheduledTimer();
       abortInFlightRequest();
       releaseStreamTracks();
       setLatestFrame(null);
       setFrameError(null);
       setIsLoopPaused(false);
+      setSaveState(INITIAL_SAVE_STATE);
       setCameraError(null);
       setCameraState('requesting');
 
@@ -565,6 +657,25 @@ export function useAlphabetLiveCamera({
     }
   }, [scheduleNextCapture]);
 
+  const requestOneShotSave = useCallback(() => {
+    if (!activeRef.current || pendingSaveRef.current) {
+      return null;
+    }
+    const saveAttemptId = generateCanonicalUuid();
+    pendingSaveRef.current = { saveAttemptId };
+    setSaveState({
+      ...INITIAL_SAVE_STATE,
+      status: 'armed',
+      message: 'Đã đặt lệnh lưu cho đúng 1 khung hình kế tiếp...',
+    });
+    return saveAttemptId;
+  }, []);
+
+  const clearSaveState = useCallback(() => {
+    pendingSaveRef.current = null;
+    setSaveState(INITIAL_SAVE_STATE);
+  }, []);
+
   const handleVideoMetadata = useCallback((event) => {
     const el = event?.currentTarget;
     if (el && el.videoWidth > 0 && el.videoHeight > 0) {
@@ -617,11 +728,14 @@ export function useAlphabetLiveCamera({
     isFrameInFlight,
     latestFrame,
     videoDimensions,
+    saveState,
     startCamera,
     stopCamera,
     selectDevice,
     retryFrameLoop,
     refreshDevices,
+    requestOneShotSave,
+    clearSaveState,
     handleVideoMetadata,
   };
 }

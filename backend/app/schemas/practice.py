@@ -111,10 +111,22 @@ class PracticeRuntimeCatalog(BaseModel):
     vocabulary: list[PracticeVocabularyOption]
 
 
+class PracticeHistoryPersistenceConfig(BaseModel):
+    """Cấu hình lưu lịch sử opt-in cho Practice Phase 10 (mặc định không lưu nếu không gửi save_attempt_id)."""
+
+    mode: Literal["opt_in_per_request"] = "opt_in_per_request"
+    default_persists: Literal[False] = False
+    request_field: Literal["save_attempt_id"] = "save_attempt_id"
+    idempotent_retry: Literal[True] = True
+    persists_raw_user_video: Literal[False] = False
+    notice: str
+
+
 class PracticeConfigResponse(BaseModel):
-    """Hợp đồng cấu hình tổng hợp cho trang Practice Phase 09 (chỉ-đọc, không giả dữ liệu)."""
+    """Hợp đồng cấu hình tổng hợp cho trang Practice (mặc định chỉ-đọc, hỗ trợ lưu opt-in qua save_attempt_id)."""
 
     persists_attempts_or_history: Literal[False] = False
+    history_persistence: PracticeHistoryPersistenceConfig
     unknown_display_label: str
     decoupled_classifier_and_analysis: Literal[True] = True
     scope: PracticeScopeMetadata
@@ -143,22 +155,34 @@ class PracticeEvaluateRequest(BaseModel):
     mode: Literal["real", "mock"] = Field(
         description="Explicit Vocabulary recognition mode ('real' or 'mock'); never auto-falls back."
     )
+    save_attempt_id: UUID | None = Field(
+        default=None,
+        description=(
+            "Optional canonical UUID to opt in to saving this server-evaluated attempt into local SQLite "
+            "history idempotently. Omit to keep evaluate read-only."
+        ),
+    )
 
-    @field_validator("clip_id", mode="before")
+    @field_validator("clip_id", "save_attempt_id", mode="before")
     @classmethod
-    def _validate_canonical_uuid(cls, value: Any) -> Any:
+    def _validate_canonical_uuid(cls, value: Any, info: Any) -> Any:
+        field_name = getattr(info, "field_name", "uuid")
+        if value is None and field_name == "save_attempt_id":
+            return None
         if isinstance(value, UUID):
             return value
         if not isinstance(value, str):
-            raise ValueError("clip_id must be a canonical UUID string.")
+            raise ValueError(f"{field_name} must be a canonical UUID string.")
         if "/" in value or "\\" in value or ".." in value:
-            raise ValueError("clip_id must not contain path separators or traversal segments.")
+            raise ValueError(
+                f"{field_name} must not contain path separators or traversal segments."
+            )
         try:
             parsed = UUID(value)
         except ValueError:
-            raise ValueError("clip_id must be a valid canonical UUID.") from None
+            raise ValueError(f"{field_name} must be a valid canonical UUID.") from None
         if value.lower() != str(parsed):
-            raise ValueError("clip_id must be a canonical hyphenated UUID.")
+            raise ValueError(f"{field_name} must be a canonical hyphenated UUID.")
         return parsed
 
 
@@ -214,10 +238,13 @@ class PracticeInterpretationMetadata(BaseModel):
 
 
 class PracticeEvaluateResponse(BaseModel):
-    """Hợp đồng phản hồi hoàn chỉnh cho một lượt luyện tập Practice Phase 09."""
+    """Hợp đồng phản hồi hoàn chỉnh cho một lượt luyện tập Practice (hỗ trợ lưu lịch sử opt-in Phase 10)."""
 
     clip_id: UUID
-    persisted: Literal[False] = False
+    persisted: bool = False
+    attempt_id: int | None = None
+    save_status: Literal["not_requested", "saved", "already_saved"] = "not_requested"
+    saved_at: str | None = None
     target: PracticeTargetResponse
     recognition: PracticeRecognitionResponse
     analysis: AnalysisCompareResponse

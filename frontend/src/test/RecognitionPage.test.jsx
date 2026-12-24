@@ -432,6 +432,19 @@ describe('RecognitionPage — Phase 08 Alphabet Recognition Refactor (Integratio
 
   it('TC01: hiển thị trang Recognition mới với đủ 23 nút chữ, camera tắt mặc định, không có upload/clip/slogan', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url.endsWith('/api/settings')) {
+        return makeJsonResponse(200, {
+          recognition: { show_skeleton: true, mirror_preview: false },
+          practice: { show_skeleton: true, mirror_preview: false },
+          defaults: {
+            recognition: { show_skeleton: true, mirror_preview: false },
+            practice: { show_skeleton: true, mirror_preview: false },
+          },
+          persisted: false,
+          updated_at: null,
+          policies: {},
+        });
+      }
       if (url.endsWith('/api/alphabet/config')) {
         return makeJsonResponse(200, FIXTURE_CONFIG_READY);
       }
@@ -607,6 +620,19 @@ describe('RecognitionPage — Phase 08 Alphabet Recognition Refactor (Integratio
 
     let framePostCount = 0;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url.endsWith('/api/settings')) {
+        return makeJsonResponse(200, {
+          recognition: { show_skeleton: true, mirror_preview: false },
+          practice: { show_skeleton: true, mirror_preview: false },
+          defaults: {
+            recognition: { show_skeleton: true, mirror_preview: false },
+            practice: { show_skeleton: true, mirror_preview: false },
+          },
+          persisted: false,
+          updated_at: null,
+          policies: {},
+        });
+      }
       if (url.endsWith('/api/alphabet/config')) {
         return makeJsonResponse(200, FIXTURE_CONFIG_READY);
       }
@@ -716,6 +742,19 @@ describe('RecognitionPage — Phase 08 Alphabet Recognition Refactor (Integratio
     let letterAFetchCount = 0;
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url.endsWith('/api/settings')) {
+        return makeJsonResponse(200, {
+          recognition: { show_skeleton: true, mirror_preview: false },
+          practice: { show_skeleton: true, mirror_preview: false },
+          defaults: {
+            recognition: { show_skeleton: true, mirror_preview: false },
+            practice: { show_skeleton: true, mirror_preview: false },
+          },
+          persisted: false,
+          updated_at: null,
+          policies: {},
+        });
+      }
       if (url.endsWith('/api/alphabet/config')) {
         return makeJsonResponse(200, FIXTURE_CONFIG_READY);
       }
@@ -829,6 +868,19 @@ describe('RecognitionPage — Phase 08 Alphabet Recognition Refactor (Integratio
     ];
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url.endsWith('/api/settings')) {
+        return makeJsonResponse(200, {
+          recognition: { show_skeleton: true, mirror_preview: false },
+          practice: { show_skeleton: true, mirror_preview: false },
+          defaults: {
+            recognition: { show_skeleton: true, mirror_preview: false },
+            practice: { show_skeleton: true, mirror_preview: false },
+          },
+          persisted: false,
+          updated_at: null,
+          policies: {},
+        });
+      }
       if (url.endsWith('/api/alphabet/config')) {
         return makeJsonResponse(200, FIXTURE_CONFIG_READY);
       }

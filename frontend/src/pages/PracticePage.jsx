@@ -5,12 +5,15 @@ import {
   CameraOff,
   Cpu,
   Dumbbell,
+  Eye,
+  EyeOff,
   FileVideo,
   FlaskConical,
   FlipHorizontal2,
   Loader2,
   Play,
   RefreshCw,
+  Save,
   Square,
   Trash2,
   Upload,
@@ -24,6 +27,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { VideoSkeletonPlayer } from '../components/VideoSkeletonPlayer';
 import { useWebcamRecorder } from '../hooks/useWebcamRecorder';
 import { resolveApiBaseUrl } from '../services/apiConfig';
+import { generateCanonicalUuid } from '../services/historyService';
 import {
   PracticeApiError,
   evaluatePracticeAttempt,
@@ -38,10 +42,12 @@ import {
   fetchVisionArtifact,
   uploadVisionClip,
 } from '../services/recognitionService';
+import { fetchAppSettings } from '../services/settingsService';
 import { findAlignmentPathIndexForPair } from '../utils/practiceComparisonUtils';
 import '../styles/dictionary.css';
 import '../styles/recognition.css';
 import '../styles/practice.css';
+import '../styles/history-settings.css';
 
 function formatBytesMiB(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) {
@@ -94,15 +100,18 @@ export function PracticePage({
   const [selectedVocabularyId, setSelectedVocabularyId] = useState(null);
   const [selectedReferenceId, setSelectedReferenceId] = useState(null);
   const [inputSource, setInputSource] = useState('webcam'); // webcam | upload
+  const [showSkeleton, setShowSkeleton] = useState(true);
   const [mirrorPreview, setMirrorPreview] = useState(false);
+  const [settingsError, setSettingsError] = useState(null);
   const [selectedMode, setSelectedMode] = useState('real');
   const [fileValidationError, setFileValidationError] = useState(null);
 
   // Clip cục bộ đang chuẩn bị hoặc vừa đánh giá (giữ Object URL cục bộ để phát preview, tự revoke đúng vòng đời)
-  const [localClip, setLocalClip] = useState(null); // { blob, url, filename, mimeType, sizeBytes, source, mirrored: false }
+  const [localClip, setLocalClip] = useState(null); // { instanceId, blob, url, filename, mimeType, sizeBytes, source, mirrored: false }
 
   // Trạng thái chạy luồng Vision -> Practice Evaluate
   const [evalPhase, setEvalPhase] = useState('idle'); // idle | uploading | evaluating | insufficient_data | success | error
+  const [activeIntentSave, setActiveIntentSave] = useState(false);
   const [clipSummary, setClipSummary] = useState(null);
   const [userClipArtifact, setUserClipArtifact] = useState(null);
   const [evaluation, setEvaluation] = useState(null);
@@ -115,8 +124,14 @@ export function PracticePage({
 
   const configAbortRef = useRef(null);
   const configSeqRef = useRef(0);
+  const settingsAbortRef = useRef(null);
+  const settingsSeqRef = useRef(0);
+  const userToggledDisplayRef = useRef({ show_skeleton: false, mirror_preview: false });
   const evalAbortRef = useRef(null);
   const evalSeqRef = useRef(0);
+  const clipInstanceSeqRef = useRef(0);
+  // Lưu { contextKey, uuid } cho thao tác opt-in save để retry cùng context gửi đúng cùng UUID idempotent
+  const pendingSaveRef = useRef(null);
   const objectUrlRef = useRef(null);
   const fileInputRef = useRef(null);
 
@@ -155,6 +170,8 @@ export function PracticePage({
 
   const resetEvaluationOnly = useCallback(() => {
     abortActiveEvaluation();
+    pendingSaveRef.current = null;
+    setActiveIntentSave(false);
     setEvalPhase('idle');
     setClipSummary(null);
     setUserClipArtifact(null);
@@ -186,8 +203,10 @@ export function PracticePage({
           ? URL.createObjectURL(blob)
           : null;
       objectUrlRef.current = previewUrl;
+      clipInstanceSeqRef.current += 1;
 
       setLocalClip({
+        instanceId: clipInstanceSeqRef.current,
         blob,
         url: previewUrl,
         filename,
@@ -294,14 +313,72 @@ export function PracticePage({
     }
   }, [apiBaseUrl, fetchImpl]);
 
+  const loadSettings = useCallback(
+    async ({ forceApply = false } = {}) => {
+      if (settingsAbortRef.current) {
+        settingsAbortRef.current.abort();
+        settingsAbortRef.current = null;
+      }
+      const seq = settingsSeqRef.current + 1;
+      settingsSeqRef.current = seq;
+      const controller = new AbortController();
+      settingsAbortRef.current = controller;
+
+      try {
+        const data = await fetchAppSettings({
+          apiBaseUrl,
+          fetchImpl,
+          signal: controller.signal,
+        });
+        if (settingsSeqRef.current !== seq) {
+          return;
+        }
+        setSettingsError(null);
+        if (forceApply || !userToggledDisplayRef.current.show_skeleton) {
+          setShowSkeleton(data.practice.show_skeleton);
+        }
+        if (forceApply || !userToggledDisplayRef.current.mirror_preview) {
+          setMirrorPreview(data.practice.mirror_preview);
+        }
+      } catch (error) {
+        if (isAbortError(error) || settingsSeqRef.current !== seq) {
+          return;
+        }
+        // Fallback an toàn về defaults (Skeleton ON, mirror OFF) và báo thử lại, không tự ghi DB
+        if (forceApply || !userToggledDisplayRef.current.show_skeleton) {
+          setShowSkeleton(true);
+        }
+        if (forceApply || !userToggledDisplayRef.current.mirror_preview) {
+          setMirrorPreview(false);
+        }
+        setSettingsError(
+          error?.message ||
+            'Không thể tải cài đặt hiển thị từ backend; đang dùng mặc định (Skeleton: Hiện, Lật gương: Tắt).'
+        );
+      } finally {
+        if (settingsAbortRef.current === controller) {
+          settingsAbortRef.current = null;
+        }
+      }
+    },
+    [apiBaseUrl, fetchImpl]
+  );
+
   useEffect(() => {
     loadConfig();
+    loadSettings();
     return () => {
       configSeqRef.current += 1;
+      settingsSeqRef.current += 1;
       evalSeqRef.current += 1;
+      pendingSaveRef.current = null;
       if (configAbortRef.current) {
         configAbortRef.current.abort();
         configAbortRef.current = null;
+      }
+      if (settingsAbortRef.current) {
+        settingsAbortRef.current.abort();
+        settingsAbortRef.current = null;
       }
       if (evalAbortRef.current) {
         evalAbortRef.current.abort();
@@ -309,7 +386,7 @@ export function PracticePage({
       }
       revokeCurrentObjectUrl();
     };
-  }, [loadConfig, revokeCurrentObjectUrl]);
+  }, [loadConfig, loadSettings, revokeCurrentObjectUrl]);
 
   const selectedVocabulary = useMemo(() => {
     const list = Array.isArray(runtimeCatalog?.vocabulary) ? runtimeCatalog.vocabulary : [];
@@ -415,8 +492,21 @@ export function PracticePage({
     });
   };
 
+  const handleSelectMode = (nextMode) => {
+    if (nextMode === selectedMode || isBusy) {
+      return;
+    }
+    // Đổi mode => đổi context đánh giá/lưu, hủy pending UUID cũ và xóa kết quả cũ để tránh stale
+    pendingSaveRef.current = null;
+    setActiveIntentSave(false);
+    setEvaluation(null);
+    setEvalError(null);
+    setEvalPhase((prev) => (prev === 'success' || prev === 'error' ? 'idle' : prev));
+    setSelectedMode(nextMode);
+  };
+
   const runPracticePipeline = useCallback(
-    async ({ reuseExistingClip = false } = {}) => {
+    async ({ reuseExistingClip = false, saveOptIn = false } = {}) => {
       if (!selectedVocabulary || !selectedReference || !localClip || isBusy) {
         return;
       }
@@ -426,8 +516,23 @@ export function PracticePage({
       const controller = new AbortController();
       evalAbortRef.current = controller;
 
+      // Xác định UUID idempotent theo đúng context (clip + từ + mẫu + mode)
+      const saveContextKey = `${localClip.instanceId}|${selectedVocabulary.id}|${selectedReference.id}|${selectedMode}`;
+      let saveAttemptId = null;
+      if (saveOptIn) {
+        if (pendingSaveRef.current && pendingSaveRef.current.contextKey === saveContextKey) {
+          saveAttemptId = pendingSaveRef.current.uuid;
+        } else {
+          saveAttemptId = generateCanonicalUuid();
+          pendingSaveRef.current = { contextKey: saveContextKey, uuid: saveAttemptId };
+        }
+      }
+
+      setActiveIntentSave(Boolean(saveOptIn));
       setEvalError(null);
-      setEvaluation(null);
+      if (!reuseExistingClip || !saveOptIn) {
+        setEvaluation(null);
+      }
       setSelectedPathIndex(0);
       setSeekSeq(0);
       setFocusedGroupName(null);
@@ -458,6 +563,8 @@ export function PracticePage({
 
           // Nếu clip insufficient_data -> dừng, thông báo quay lại rõ vai/tay và KHÔNG gọi evaluate
           if (activeClipSummary.status === 'insufficient_data') {
+            pendingSaveRef.current = null;
+            setActiveIntentSave(false);
             setEvalPhase('insufficient_data');
             try {
               const partialArtifact = await fetchVisionArtifact({
@@ -476,13 +583,14 @@ export function PracticePage({
           }
         }
 
-        // Bước 2: Gọi POST /api/practice/evaluate với mode tường minh
+        // Bước 2: Gọi POST /api/practice/evaluate với mode tường minh (chỉ truyền save_attempt_id khi opt-in)
         setEvalPhase('evaluating');
         const evalResponse = await evaluatePracticeAttempt({
           clipId: activeClipSummary.id,
           vocabularyId: selectedVocabulary.id,
           referenceId: selectedReference.id,
           mode: selectedMode,
+          saveAttemptId,
           apiBaseUrl,
           fetchImpl,
           signal: controller.signal,
@@ -490,6 +598,11 @@ export function PracticePage({
 
         if (evalSeqRef.current !== requestSeq) {
           return;
+        }
+
+        if (saveOptIn && evalResponse.persisted) {
+          // Giữ lại pendingSaveRef theo contextKey để nếu người dùng bấm lưu lại cùng lượt vẫn idempotent
+          pendingSaveRef.current = { contextKey: saveContextKey, uuid: saveAttemptId };
         }
 
         setEvaluation(evalResponse);
@@ -509,6 +622,10 @@ export function PracticePage({
                 stage: error?.stage || 'practice',
                 message: error?.message || 'Không thể hoàn tất đánh giá luyện tập.',
               };
+        // Nếu xung đột UUID 409 thì xóa UUID cũ để lượt mới không lặp xung đột; lỗi mạng/503 giữ UUID để retry idempotent
+        if (normalized.code === 'attempt_id_conflict' || normalized.httpStatus === 409) {
+          pendingSaveRef.current = null;
+        }
         setEvalError(normalized);
         setEvalPhase('error');
       } finally {
@@ -574,6 +691,28 @@ export function PracticePage({
           dạng bàn tay, hướng và biên độ) cùng Skeleton theo mốc thời gian DTW.
         </p>
       </section>
+
+      {settingsError && (
+        <div className="settings-inline-warn" role="alert" data-testid="practice-settings-error">
+          <span>
+            <AlertTriangle
+              size={15}
+              strokeWidth={2.5}
+              style={{ verticalAlign: 'text-bottom', marginRight: '6px' }}
+              aria-hidden="true"
+            />
+            {settingsError}
+          </span>
+          <button
+            type="button"
+            className="neo-btn neo-btn--sm neo-btn--secondary"
+            onClick={() => loadSettings({ forceApply: true })}
+          >
+            <RefreshCw size={14} strokeWidth={2.5} aria-hidden="true" />
+            <span>Thử lại cài đặt</span>
+          </button>
+        </div>
+      )}
 
       {/* Bước 1 & 2: Danh mục từ vựng/mẫu runtime & xem mẫu tham chiếu */}
       <PracticeCatalogPanel
@@ -769,12 +908,35 @@ export function PracticePage({
                       mirrorPreview ? 'neo-btn--cyan' : 'neo-btn--secondary'
                     }`}
                     aria-pressed={mirrorPreview}
-                    onClick={() => setMirrorPreview((prev) => !prev)}
+                    onClick={() => {
+                      userToggledDisplayRef.current.mirror_preview = true;
+                      setMirrorPreview((prev) => !prev);
+                    }}
                   >
                     <FlipHorizontal2 size={15} strokeWidth={2.5} aria-hidden="true" />
                     <span>
                       {mirrorPreview ? 'Lật gương xem trước: Bật' : 'Lật gương xem trước: Tắt'}
                     </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`neo-btn neo-btn--sm ${
+                      showSkeleton ? 'neo-btn--cyan' : 'neo-btn--secondary'
+                    }`}
+                    aria-pressed={showSkeleton}
+                    onClick={() => {
+                      userToggledDisplayRef.current.show_skeleton = true;
+                      setShowSkeleton((prev) => !prev);
+                    }}
+                    data-testid="practice-toggle-skeleton-btn"
+                  >
+                    {showSkeleton ? (
+                      <Eye size={15} strokeWidth={2.5} aria-hidden="true" />
+                    ) : (
+                      <EyeOff size={15} strokeWidth={2.5} aria-hidden="true" />
+                    )}
+                    <span>{showSkeleton ? 'Skeleton: Hiện' : 'Skeleton: Ẩn'}</span>
                   </button>
                 </div>
 
@@ -867,8 +1029,16 @@ export function PracticePage({
                     videoUrl={localClip.url}
                     artifact={userClipArtifact}
                     clipSummary={clipSummary}
+                    showSkeleton={showSkeleton}
+                    onToggleShowSkeleton={() => {
+                      userToggledDisplayRef.current.show_skeleton = true;
+                      setShowSkeleton((prev) => !prev);
+                    }}
                     mirrorPreview={mirrorPreview}
-                    onToggleMirrorPreview={() => setMirrorPreview((prev) => !prev)}
+                    onToggleMirrorPreview={() => {
+                      userToggledDisplayRef.current.mirror_preview = true;
+                      setMirrorPreview((prev) => !prev);
+                    }}
                     emptyOverlayText="Lớp phủ Skeleton sẽ hiển thị sau khi backend trích xuất Landmarks."
                     videoAriaLabel="Xem trước clip thực hành trước khi đánh giá"
                   />
@@ -886,7 +1056,7 @@ export function PracticePage({
                   aria-checked={selectedMode === 'real'}
                   className={`mode-option ${selectedMode === 'real' ? 'is-selected' : ''}`.trim()}
                   disabled={isBusy}
-                  onClick={() => setSelectedMode('real')}
+                  onClick={() => handleSelectMode('real')}
                 >
                   <div className="mode-option-head">
                     <span className="mode-option-title">
@@ -919,7 +1089,7 @@ export function PracticePage({
                   disabled={isBusy || !recognitionConfig?.mock_mode_available}
                   onClick={() => {
                     if (recognitionConfig?.mock_mode_available) {
-                      setSelectedMode('mock');
+                      handleSelectMode('mock');
                     }
                   }}
                 >
@@ -970,9 +1140,9 @@ export function PracticePage({
                   type="button"
                   className="neo-btn neo-btn--cyan"
                   disabled={!canEvaluate}
-                  onClick={() => runPracticePipeline({ reuseExistingClip: false })}
+                  onClick={() => runPracticePipeline({ reuseExistingClip: false, saveOptIn: false })}
                 >
-                  {isBusy ? (
+                  {isBusy && !activeIntentSave ? (
                     <>
                       <Loader2 size={16} strokeWidth={2.5} className="spin-icon" aria-hidden="true" />
                       <span>
@@ -985,6 +1155,35 @@ export function PracticePage({
                     <>
                       <Dumbbell size={16} strokeWidth={2.5} aria-hidden="true" />
                       <span>Xử lý &amp; Đánh giá luyện tập</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className="neo-btn"
+                  disabled={!canEvaluate}
+                  data-testid="practice-evaluate-and-save-btn"
+                  onClick={() =>
+                    runPracticePipeline({
+                      reuseExistingClip: Boolean(clipSummary?.status === 'ok'),
+                      saveOptIn: true,
+                    })
+                  }
+                >
+                  {isBusy && activeIntentSave ? (
+                    <>
+                      <Loader2 size={16} strokeWidth={2.5} className="spin-icon" aria-hidden="true" />
+                      <span>
+                        {evalPhase === 'uploading'
+                          ? 'Đang trích xuất & chuẩn bị lưu...'
+                          : 'Đang đánh giá & lưu lịch sử...'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Save size={16} strokeWidth={2.5} aria-hidden="true" />
+                      <span>Đánh giá và lưu vào lịch sử</span>
                     </>
                   )}
                 </button>
@@ -1052,16 +1251,31 @@ export function PracticePage({
                     <button
                       type="button"
                       className="neo-btn neo-btn--sm"
-                      onClick={() => runPracticePipeline({ reuseExistingClip: true })}
+                      onClick={() =>
+                        runPracticePipeline({
+                          reuseExistingClip: true,
+                          saveOptIn: activeIntentSave,
+                        })
+                      }
+                      data-testid="practice-retry-evaluate-btn"
                     >
                       <RefreshCw size={14} strokeWidth={2.5} aria-hidden="true" />
-                      <span>Thử gọi lại đánh giá</span>
+                      <span>
+                        {activeIntentSave
+                          ? 'Thử lưu lại (cùng mã UUID)'
+                          : 'Thử gọi lại đánh giá'}
+                      </span>
                     </button>
                   )}
                   <button
                     type="button"
                     className="neo-btn neo-btn--sm neo-btn--secondary"
-                    onClick={() => runPracticePipeline({ reuseExistingClip: false })}
+                    onClick={() =>
+                      runPracticePipeline({
+                        reuseExistingClip: false,
+                        saveOptIn: activeIntentSave,
+                      })
+                    }
                   >
                     <RefreshCw size={14} strokeWidth={2.5} aria-hidden="true" />
                     <span>Gửi lại từ đầu</span>
@@ -1081,6 +1295,12 @@ export function PracticePage({
             onJumpToPeakPair={handleJumpToPeakPair}
             focusedGroupName={focusedGroupName}
             onSelectFocusGroup={setFocusedGroupName}
+            onSaveCurrentEvaluation={
+              !evaluation.persisted && clipSummary?.status === 'ok'
+                ? () => runPracticePipeline({ reuseExistingClip: true, saveOptIn: true })
+                : null
+            }
+            isSavingCurrent={isBusy && activeIntentSave}
           />
 
           <PracticeComparisonViewer
@@ -1092,6 +1312,8 @@ export function PracticePage({
             focusedGroupName={focusedGroupName}
             onSelectPathIndex={handleSelectPathIndex}
             onSelectFocusGroup={setFocusedGroupName}
+            defaultShowSkeleton={showSkeleton}
+            defaultMirrorPreview={mirrorPreview}
             apiBaseUrl={apiBaseUrl}
             fetchImpl={fetchImpl}
           />

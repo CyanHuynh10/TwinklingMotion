@@ -1,16 +1,22 @@
+import { Link, useInRouterContext } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
   Compass,
   Cpu,
   FlaskConical,
   Hand,
   Info,
+  Loader2,
   Move,
+  Save,
   ShieldAlert,
   Target,
 } from 'lucide-react';
 import { NeoCard } from './NeoCard';
 import { StatusBadge } from './StatusBadge';
+import { formatUtcTimestampVi } from '../services/historyService';
 import {
   PRACTICE_CRITERIA_ORDER,
   formatCoveragePercent,
@@ -37,7 +43,10 @@ export function PracticeResultsPanel({
   onJumpToPeakPair,
   focusedGroupName = null,
   onSelectFocusGroup = null,
+  onSaveCurrentEvaluation = null,
+  isSavingCurrent = false,
 }) {
+  const inRouter = useInRouterContext();
   if (!evaluation) {
     return null;
   }
@@ -45,6 +54,10 @@ export function PracticeResultsPanel({
   const { target, recognition, analysis, interpretation } = evaluation;
   const overallDisplay = formatNullableScore(analysis?.overall_score);
   const isMock = recognition?.is_mock === true;
+  const isPersisted = evaluation.persisted === true;
+  const saveStatus = evaluation.save_status || (isPersisted ? 'saved' : 'not_requested');
+  const savedAttemptId = evaluation.attempt_id ?? null;
+  const historyHref = savedAttemptId ? `/history?attempt=${savedAttemptId}` : '/history';
   const criteriaMap = analysis?.criteria || {};
   const groupDeviations = Array.isArray(analysis?.group_deviations)
     ? analysis.group_deviations
@@ -53,6 +66,86 @@ export function PracticeResultsPanel({
 
   return (
     <div className="practice-results-stack" data-testid="practice-results-panel">
+      {/* Banner trạng thái lưu lịch sử opt-in */}
+      <div
+        className={`save-status-banner ${
+          isPersisted ? 'save-status-banner--saved' : 'save-status-banner--neutral'
+        }`}
+        style={{ marginTop: 0 }}
+        role="status"
+        aria-live="polite"
+        data-testid="practice-save-status-banner"
+      >
+        <div className="save-status-copy">
+          <div className="save-status-title">
+            {isPersisted ? (
+              <CheckCircle2 size={18} strokeWidth={2.5} aria-hidden="true" />
+            ) : (
+              <Info size={18} strokeWidth={2.5} aria-hidden="true" />
+            )}
+            <span>
+              {isPersisted
+                ? saveStatus === 'already_saved'
+                  ? `Lượt đánh giá đã được lưu trước đó (idempotent · #${savedAttemptId ?? '—'})`
+                  : `Đã lưu lượt đánh giá vào lịch sử SQLite (#${savedAttemptId ?? '—'})`
+                : 'Đánh giá chỉ đọc — chưa lưu vào lịch sử SQLite'}
+            </span>
+          </div>
+          <p className="save-status-desc">
+            {isPersisted
+              ? `${
+                  evaluation.saved_at ? `Lưu lúc ${formatUtcTimestampVi(evaluation.saved_at)} · ` : ''
+                }Video gốc của bạn không được lưu trữ; chỉ kết quả do server tính và liên kết Landmarks được lưu.`
+              : 'Mặc định đánh giá không tự ghi DB. Bạn có thể chủ động lưu đúng lượt kết quả này vào lịch sử cục bộ nếu muốn.'}
+          </p>
+        </div>
+
+        <div className="control-row">
+          {isPersisted && savedAttemptId ? (
+            inRouter ? (
+              <Link
+                to={historyHref}
+                className="neo-btn neo-btn--sm"
+                data-testid="practice-view-saved-history-link"
+              >
+                <span>Xem chi tiết lịch sử #{savedAttemptId}</span>
+                <ArrowRight size={14} strokeWidth={2.5} aria-hidden="true" />
+              </Link>
+            ) : (
+              <a
+                href={historyHref}
+                className="neo-btn neo-btn--sm"
+                data-testid="practice-view-saved-history-link"
+              >
+                <span>Xem chi tiết lịch sử #{savedAttemptId}</span>
+                <ArrowRight size={14} strokeWidth={2.5} aria-hidden="true" />
+              </a>
+            )
+          ) : (
+            typeof onSaveCurrentEvaluation === 'function' && (
+              <button
+                type="button"
+                className="neo-btn neo-btn--sm"
+                disabled={isSavingCurrent}
+                onClick={onSaveCurrentEvaluation}
+                data-testid="practice-save-existing-btn"
+              >
+                {isSavingCurrent ? (
+                  <>
+                    <Loader2 size={14} strokeWidth={2.5} className="spin-icon" aria-hidden="true" />
+                    <span>Đang lưu...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save size={14} strokeWidth={2.5} aria-hidden="true" />
+                    <span>Lưu lượt này vào lịch sử</span>
+                  </>
+                )}
+              </button>
+            )
+          )}
+        </div>
+      </div>
       {/* Khối 1: Kết quả nhận diện từ vựng — ĐỘC LẬP với phân tích tương đồng */}
       <NeoCard
         title="Kết quả nhận diện từ vựng (độc lập)"
@@ -228,7 +321,16 @@ export function PracticeResultsPanel({
               )}
               <div className="practice-overall-badges">
                 <StatusBadge variant="neutral" label="Không đặt ngưỡng đạt/trượt" />
-                <StatusBadge variant="neutral" label="Chưa lưu lịch sử (Phase 09)" />
+                <StatusBadge
+                  variant={isPersisted ? 'ok' : 'neutral'}
+                  label={
+                    isPersisted
+                      ? saveStatus === 'already_saved'
+                        ? `Đã lưu (idempotent · #${savedAttemptId ?? '—'})`
+                        : `Đã lưu lịch sử (#${savedAttemptId ?? '—'})`
+                      : 'Chỉ đọc · Chưa lưu lịch sử'
+                  }
+                />
               </div>
             </div>
 

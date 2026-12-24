@@ -1,5 +1,8 @@
 import { resolveApiBaseUrl } from './apiConfig';
 
+const CANONICAL_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 export const DEFAULT_UNKNOWN_DISPLAY_LABEL = 'Chưa xác định';
 
 export const DEFAULT_FRAME_LIMITS = {
@@ -20,6 +23,12 @@ const ALPHABET_ERROR_MESSAGES_VI = {
   empty_frame: 'Khung hình gửi lên bị rỗng, không thể trích xuất Landmarks.',
   invalid_content_length: 'Kích thước dữ liệu khung hình không hợp lệ.',
   invalid_frame_id: 'Mã khung hình (frame_id) gửi lên không hợp lệ.',
+  invalid_save_attempt_id: 'Mã save_attempt_id gửi lên không phải chuỗi UUID chuẩn hợp lệ.',
+  attempt_id_conflict:
+    'Mã yêu cầu lưu (save_attempt_id) đã gắn với một bản ghi khác. Vui lòng thử lưu khung hình mới.',
+  history_persistence_failed:
+    'Không thể lưu kết quả nhận diện vào SQLite cục bộ. Vui lòng thử lại.',
+  history_service_unavailable: 'Dịch vụ lưu lịch sử trên backend tạm thời không khả dụng.',
   unexpected_query_parameter: 'Yêu cầu chứa tham số truy vấn không được backend hỗ trợ.',
   frame_upload_interrupted: 'Quá trình gửi khung hình tới backend bị gián đoạn.',
   unsupported_alphabet_letter: 'Chữ cái yêu cầu nằm ngoài danh sách 23 chữ cái mục tiêu.',
@@ -54,6 +63,23 @@ export class AlphabetApiError extends Error {
 
 export function isAbortError(error) {
   return Boolean(error && error.name === 'AbortError');
+}
+
+export function formatAlphabetSaveReasonVi(reason) {
+  switch (reason) {
+    case 'model_unavailable':
+      return 'Chưa có model phân loại chữ cái Alphabet thật được bàn giao nên không lưu bản ghi.';
+    case 'no_hand':
+      return 'Khung hình vừa gửi không phát hiện bàn tay nên không lưu vào lịch sử.';
+    case 'below_threshold':
+      return 'Độ tin cậy nhận diện thấp hơn ngưỡng hợp lệ nên không lưu vào lịch sử.';
+    case 'invalid_prediction':
+      return 'Nhãn dự đoán không thuộc danh mục chữ cái hợp lệ nên không lưu vào lịch sử.';
+    case 'mock_adapter_not_allowed':
+      return 'Hệ thống không lưu đầu ra từ adapter giả lập thành kết quả nhận diện thật.';
+    default:
+      return 'Khung hình vừa gửi chưa đủ điều kiện hợp lệ để lưu vào lịch sử.';
+  }
 }
 
 export function getAlphabetErrorMessage(code, fallbackMessage = null, httpStatus = null) {
@@ -288,13 +314,14 @@ export async function fetchAlphabetConfig({
 }
 
 /**
- * POST /api/alphabet/frame?input_mirrored=false&frame_id=<sessionId>:<seq>
+ * POST /api/alphabet/frame?input_mirrored=false&frame_id=<sessionId>:<seq>[&save_attempt_id=<uuid>]
  * Gửi raw binary JPEG/PNG trực tiếp; không lật pixel và không gửi tham số lạ như selected_letter.
  */
 export async function sendAlphabetFrame({
   blob,
   frameId,
   inputMirrored = false,
+  saveAttemptId = null,
   apiBaseUrl = resolveApiBaseUrl(),
   fetchImpl = globalThis.fetch,
   signal,
@@ -322,6 +349,17 @@ export async function sendAlphabetFrame({
   params.set('input_mirrored', inputMirrored ? 'true' : 'false');
   if (typeof frameId === 'string' && frameId.trim()) {
     params.set('frame_id', frameId.trim());
+  }
+  if (saveAttemptId !== null && saveAttemptId !== undefined) {
+    const normalizedUuid = typeof saveAttemptId === 'string' ? saveAttemptId.trim().toLowerCase() : '';
+    if (!CANONICAL_UUID_PATTERN.test(normalizedUuid)) {
+      throw new AlphabetApiError({
+        code: 'invalid_save_attempt_id',
+        message: ALPHABET_ERROR_MESSAGES_VI.invalid_save_attempt_id,
+        stage: 'frame',
+      });
+    }
+    params.set('save_attempt_id', normalizedUuid);
   }
 
   const endpoint = `${apiBaseUrl}/api/alphabet/frame?${params.toString()}`;

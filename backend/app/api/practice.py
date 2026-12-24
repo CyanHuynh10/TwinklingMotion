@@ -8,6 +8,8 @@ from ..analysis.config import AnalysisConfig
 from ..analysis.service import MotionAnalysisService
 from ..database.sqlite import Database
 from ..dictionary.service import DictionaryService
+from ..history.errors import HistoryError
+from ..history.service import HistoryService, SavedAttemptOutcome
 from ..practice.constants import (
     PRACTICE_DATASET_PARTITION,
     PRACTICE_EXCLUDED_SCOPE,
@@ -25,6 +27,7 @@ from ..schemas.practice import (
     PracticeErrorResponse,
     PracticeEvaluateRequest,
     PracticeEvaluateResponse,
+    PracticeHistoryPersistenceConfig,
     PracticeInterpretationMetadata,
     PracticeMirrorPolicy,
     PracticeRecognitionCapabilities,
@@ -54,9 +57,14 @@ INTERPRETATION_NOTICE = (
     "theo tham số provisional; không đặt ngưỡng đạt/trượt, không khẳng định người dùng ký hiệu "
     "đúng VSL và tách độc lập với kết quả bộ phân loại từ vựng."
 )
+PRACTICE_HISTORY_NOTICE = (
+    "Mặc định POST /api/practice/evaluate không lưu lịch sử để bảo toàn hợp đồng chỉ-đọc. "
+    "Truyền save_attempt_id (UUID chuẩn) để lưu chủ động đúng 1 lượt kết quả do server tính "
+    "(hỗ trợ idempotent retry, không lưu video thô người dùng)."
+)
 
 
-def _http_error(error: PracticeError) -> HTTPException:
+def _http_error(error: PracticeError | HistoryError) -> HTTPException:
     return HTTPException(
         error.status,
         detail={"code": error.code, "message": str(error)},
@@ -74,6 +82,7 @@ def create_practice_router(
     dictionary_service: DictionaryService | None = None,
     recognition_service: RecognitionService | None = None,
     analysis_service: MotionAnalysisService | None = None,
+    history_service: HistoryService | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/practice", tags=["practice"])
     practice_service = service or PracticeService(
@@ -85,6 +94,11 @@ def create_practice_router(
         dictionary_service=dictionary_service,
         recognition_service=recognition_service,
         analysis_service=analysis_service,
+    )
+    persistence_service = history_service or HistoryService(
+        database,
+        storage_root,
+        practice_service=practice_service,
     )
 
     @router.get(
@@ -151,6 +165,7 @@ def create_practice_router(
             )
 
         return PracticeConfigResponse(
+            history_persistence=PracticeHistoryPersistenceConfig(notice=PRACTICE_HISTORY_NOTICE),
             unknown_display_label=UNKNOWN_DISPLAY_LABEL,
             scope=PracticeScopeMetadata(
                 dataset_partition=PRACTICE_DATASET_PARTITION,
@@ -212,6 +227,7 @@ def create_practice_router(
         responses={
             404: {"model": PracticeErrorResponse},
             408: {"model": PracticeErrorResponse},
+            409: {"model": PracticeErrorResponse},
             422: {"model": PracticeErrorResponse},
             503: {"model": PracticeErrorResponse},
         },
@@ -247,9 +263,55 @@ def create_practice_router(
             )
             else None
         )
+        recognition_response = PracticeRecognitionResponse(
+            status=rec.status,
+            mode=rec.mode,
+            is_mock=rec.is_mock,
+            adapter=rec.adapter,
+            pipeline_version=rec.pipeline_version,
+            label=rec.label,
+            display_label=rec.display_label,
+            confidence=rec.confidence,
+            mock_score=rec.mock_score,
+            score_is_synthetic=rec.score_is_synthetic,
+            score_note=rec.score_note,
+            matches_target=rec.matches_target,
+            input_summary=input_summary,
+            reason=rec.reason,
+            notice=rec.notice,
+        )
+        visualization_meta = PracticeVisualizationMetadata(
+            reference_video_supports_range=analysis_response.media.reference_video_url is not None,
+            user_normalized_frame_count=result.analysis.user_normalized_shape[0],
+            reference_normalized_frame_count=result.analysis.reference_normalized_shape[0],
+            media=analysis_response.media,
+            guidance=VISUALIZATION_TIMELINE_GUIDANCE,
+        )
+        interpretation_meta = PracticeInterpretationMetadata(
+            notice=INTERPRETATION_NOTICE,
+        )
+
+        save_outcome: SavedAttemptOutcome | None = None
+        if payload.save_attempt_id is not None:
+            try:
+                save_outcome = await run_in_threadpool(
+                    persistence_service.save_practice_attempt,
+                    request_id=str(payload.save_attempt_id),
+                    evaluation=result,
+                    recognition_payload=recognition_response.model_dump(mode="json"),
+                    analysis_payload=analysis_response.model_dump(mode="json"),
+                    visualization_payload=visualization_meta.model_dump(mode="json"),
+                    interpretation_payload=interpretation_meta.model_dump(mode="json"),
+                )
+            except HistoryError as error:
+                raise _http_error(error) from None
 
         return PracticeEvaluateResponse(
             clip_id=UUID(result.clip_id),
+            persisted=save_outcome.persisted if save_outcome is not None else False,
+            attempt_id=save_outcome.attempt_id if save_outcome is not None else None,
+            save_status=save_outcome.save_status if save_outcome is not None else "not_requested",
+            saved_at=save_outcome.saved_at if save_outcome is not None else None,
             target=PracticeTargetResponse(
                 vocabulary_id=result.target.vocabulary_id,
                 term=result.target.term,
@@ -259,34 +321,10 @@ def create_practice_router(
                 dataset_partition=result.target.dataset_partition,
                 in_scope=result.target.in_scope,
             ),
-            recognition=PracticeRecognitionResponse(
-                status=rec.status,
-                mode=rec.mode,
-                is_mock=rec.is_mock,
-                adapter=rec.adapter,
-                pipeline_version=rec.pipeline_version,
-                label=rec.label,
-                display_label=rec.display_label,
-                confidence=rec.confidence,
-                mock_score=rec.mock_score,
-                score_is_synthetic=rec.score_is_synthetic,
-                score_note=rec.score_note,
-                matches_target=rec.matches_target,
-                input_summary=input_summary,
-                reason=rec.reason,
-                notice=rec.notice,
-            ),
+            recognition=recognition_response,
             analysis=analysis_response,
-            visualization=PracticeVisualizationMetadata(
-                reference_video_supports_range=analysis_response.media.reference_video_url is not None,
-                user_normalized_frame_count=result.analysis.user_normalized_shape[0],
-                reference_normalized_frame_count=result.analysis.reference_normalized_shape[0],
-                media=analysis_response.media,
-                guidance=VISUALIZATION_TIMELINE_GUIDANCE,
-            ),
-            interpretation=PracticeInterpretationMetadata(
-                notice=INTERPRETATION_NOTICE,
-            ),
+            visualization=visualization_meta,
+            interpretation=interpretation_meta,
         )
 
     return router
